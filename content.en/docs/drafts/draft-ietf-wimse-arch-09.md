@@ -10,9 +10,13 @@ weight: 10
 - **Document**: `draft-ietf-wimse-arch-09`
 - **Intended status**: Informational
 - **Date**: 17 November 2026
+- **Expires**: 21 May 2027
 - **Workgroup**: Workload Identity in Multi System Environments
 - **Authors**: Joseph Salowey (Palo Alto Networks), Yaroslav Rosomakho (Zscaler), Hannes Tschofenig (University of the Bundeswehr Munich)
 - **Original Source**: [draft-ietf-wimse-arch-09.txt](https://www.ietf.org/archive/id/draft-ietf-wimse-arch-09.txt) / [IETF Datatracker](https://datatracker.ietf.org/doc/draft-ietf-wimse-arch-09/)
+
+> [!NOTE]
+> The definitive version of this document is the one published by, or under the auspices of, the IETF (see [IETF Trust Legal Provisions, Section 7.e](https://trustee.ietf.org/license-info)).
 
 ## Abstract {#abstract}
 
@@ -20,9 +24,27 @@ The increasing prevalence of cloud computing and micro service architectures has
 
 ## Discussion Venues {#discussion-venues}
 
+This note is to be removed before publishing as an RFC.
+
 Discussion of this document takes place on the Workload Identity in Multi System Environments Working Group mailing list (wimse@ietf.org), which is archived at <https://mailarchive.ietf.org/arch/browse/wimse/>.
 
 Source for this draft and an issue tracker can be found at <https://github.com/jsalowey/wimse-arch>.
+
+## Status of This Memo {#status-of-this-memo}
+
+This Internet-Draft is submitted in full conformance with the provisions of BCP 78 and BCP 79.
+
+Internet-Drafts are working documents of the Internet Engineering Task Force (IETF). Note that other groups may also distribute working documents as Internet-Drafts. The list of current Internet-Drafts is at <https://datatracker.ietf.org/drafts/current/>.
+
+Internet-Drafts are draft documents valid for a maximum of six months and may be updated, replaced, or obsoleted by other documents at any time. It is inappropriate to use Internet-Drafts as reference material or to cite them other than as "work in progress."
+
+This Internet-Draft will expire on 21 May 2027.
+
+## Copyright Notice {#copyright-notice}
+
+Copyright (c) 2026 IETF Trust and the persons identified as the document authors. All rights reserved.
+
+This document is subject to BCP 78 and the IETF Trust's Legal Provisions Relating to IETF Documents (<https://trustee.ietf.org/license-info>) in effect on the date of publication of this document. Please review these documents carefully, as they describe your rights and restrictions with respect to this document. Code Components extracted from this document must include Revised BSD License text as described in Section 4.e of the Trust Legal Provisions and are provided without warranty as described in the Revised BSD License.
 
 ## 1. Introduction {#introduction}
 

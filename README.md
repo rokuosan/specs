@@ -24,3 +24,8 @@ To enable GitHub Pages on the repository:
 
 1. Open **Settings > Pages** on GitHub.
 2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
+
+## Licensing & Attribution
+
+- **IETF Specifications (`content.en/`, `content.ja/`)**: IETF RFCs and Internet-Drafts in this repository are copyrighted by the IETF Trust and the persons identified as the document authors (`All rights reserved`). They are reproduced and translated under BCP 78 and the [IETF Trust Legal Provisions Relating to IETF Documents (TLP)](https://trustee.ietf.org/license-info). All required IETF legends, status notices, and copyright notices must be preserved on every document. Per TLP Section 7.e, the definitive versions are those published by, or under the auspices of, the IETF; translated or reformatted pages in this site are unofficial references.
+- **Theme**: [`hugo-book`](https://github.com/alex-shpak/hugo-book) is licensed under the MIT License.
