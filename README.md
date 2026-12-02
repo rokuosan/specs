@@ -16,6 +16,30 @@ mise exec -- hugo server -D
 
 Matching relative file paths across `content.en/` and `content.ja/` automatically enables switching between English and Japanese via the language selector in the sidebar.
 
+### Reusable IETF Shortcodes
+
+Each RFC or Internet-Draft page can define an `ietf:` front matter block and invoke `{{% ietf-meta %}}` and `{{% ietf-legal %}}` to render standardized metadata, the TLP §7.e definitive-version note, `Status of This Memo`, and `Copyright Notice`:
+
+```yaml
+ietf:
+  doc: "draft-ietf-wimse-arch-09"   # Document identifier (or e.g. "rfc9334")
+  type: "internet-draft"           # "internet-draft" or "rfc"
+  stream: "ietf"                   # "ietf", "iab", "irtf", or "independent"
+  ipr: "trust200902"               # "trust200902", "pre5378Trust200902", or "noModificationTrust200902"
+  category: "Informational"
+  date: "17 November 2026"
+  expires: "21 May 2027"           # Optional (Internet-Drafts)
+  year: 2026
+  workgroup: "Workload Identity in Multi System Environments"
+  authors:
+    - "Joseph Salowey (Palo Alto Networks)"
+  # Optional fields:
+  # sourceUrl: "https://..."
+  # datatrackerUrl: "https://..."
+  # statusText: "..."              # Custom Status of This Memo text (e.g., for RFCs)
+  # untranslated: true             # Shows an untranslated notice on JA pages
+```
+
 ## GitHub Pages Deployment
 
 The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) builds and deploys the site on pushes to `master`.

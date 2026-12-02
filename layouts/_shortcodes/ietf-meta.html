@@ -1,0 +1,61 @@
+{{- $ietf := .Page.Params.ietf -}}
+{{- $doc := "" -}}
+{{- with $ietf -}}
+  {{- $doc = .doc | default "" -}}
+{{- end -}}
+{{- if not $doc -}}
+  {{- errorf "ietf-meta shortcode requires page param 'ietf.doc' in %s" .Page.Path -}}
+{{- end -}}
+{{- $type := $ietf.type | default "internet-draft" -}}
+{{- $isDraft := eq $type "internet-draft" -}}
+{{- $defaultSource := cond $isDraft (printf "https://www.ietf.org/archive/id/%s.txt" $doc) (printf "https://www.rfc-editor.org/rfc/%s.txt" $doc) -}}
+{{- $sourceUrl := $ietf.sourceUrl | default $defaultSource -}}
+{{- $datatrackerUrl := $ietf.datatrackerUrl | default (printf "https://datatracker.ietf.org/doc/%s/" $doc) -}}
+{{- $isJa := eq .Site.Language.Lang "ja" -}}
+{{- if $isJa -}}
+- **文書**: `{{ $doc }}`
+{{- with $ietf.category }}
+- **{{ cond $isDraft "想定ステータス" "カテゴリ" }}**: {{ . }}
+{{- end }}
+{{- with $ietf.date }}
+- **日付**: {{ . }}
+{{- end }}
+{{- with $ietf.expires }}
+- **有効期限**: {{ . }}
+{{- end }}
+{{- with $ietf.workgroup }}
+- **ワーキンググループ**: {{ . }}
+{{- end }}
+{{- with $ietf.authors }}
+- **著者**: {{ delimit . ", " }}
+{{- end }}
+- **原文**: [{{ $doc }}.txt]({{ $sourceUrl }}) / [IETF Datatracker]({{ $datatrackerUrl }})
+
+> [!NOTE]
+> IETF Trust Legal Provisions Section 7.e に基づき、本文書の正文は IETF によって公開されている英語版（[{{ $doc }}.txt]({{ $sourceUrl }})）であり、本日本語ページは非公式の参考訳です。
+{{- if $ietf.untranslated }}
+>
+> この文書は現在未翻訳です。原文はサイドバーの言語切り替えメニューから英語ページを参照してください。
+{{- end }}
+{{- else -}}
+- **Document**: `{{ $doc }}`
+{{- with $ietf.category }}
+- **{{ cond $isDraft "Intended status" "Category" }}**: {{ . }}
+{{- end }}
+{{- with $ietf.date }}
+- **Date**: {{ . }}
+{{- end }}
+{{- with $ietf.expires }}
+- **Expires**: {{ . }}
+{{- end }}
+{{- with $ietf.workgroup }}
+- **Workgroup**: {{ . }}
+{{- end }}
+{{- with $ietf.authors }}
+- **Authors**: {{ delimit . ", " }}
+{{- end }}
+- **Original Source**: [{{ $doc }}.txt]({{ $sourceUrl }}) / [IETF Datatracker]({{ $datatrackerUrl }})
+
+> [!NOTE]
+> The definitive version of this document is the one published by, or under the auspices of, the IETF (see [IETF Trust Legal Provisions, Section 7.e](https://trustee.ietf.org/license-info)).
+{{- end -}}
