@@ -2480,3 +2480,64 @@ AAuth エンドポイントの `401` 応答では、[@!OpenID.SignatureKeys] が
 ポリシー上の拒否には、トークンエンドポイント（この表）、ミッションエンドポイント（[ミッションエンドポイントのエラー](#mission-endpoint-errors)）、遅延応答後のポーリング（[ポーリングのエラーコード](#polling-error-codes)）のいずれでも `denied` を使う。
 
 トークン固有のエラーコードは、要求パラメーターとして渡されたトークンにだけ適用し、`<invalid|expired|revoked>_<parameter>_token` の形式に従う。`Signature-Key` ヘッダーのトークンはこの表の対象外である。検証に失敗した場合は、`401` と `Signature-Error` を返す（[検証](#verification)）。
+
+例:
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/problem+json
+
+{
+  "error": "expired_resource_token",
+  "detail": "リソーストークンの期限が切れました。リソースから新しいリソーストークンを取得して再試行してください。"
+}
+```
+
+### ポーリングのエラーコード {#polling-error-codes}
+
+| エラー | ステータス | 意味 |
+|---|---:|---|
+| `denied` | 403 | 本人またはポリシー上の理由でサーバーが要求を拒否した（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）。 |
+| `abandoned` | 403 | インタラクションコードは使われたが、ユーザーが操作を完了しなかった。 |
+| `expired` | 408 | タイムアウトした。 |
+| `revoked` | 403 | 保留中の要求が依存するトークンが失効した（[トークンの失効](#token-revocation)）。対象は、要求の開始に使ったリソーストークン、`presented_token` または `subagent_token` として渡したトークン、チェーン要求の上流トークン（[呼び出しチェーン](#call-chaining)）、要求を開始したエージェントのエージェントトークン、またはエージェントと本人の結び付きである（[エージェントと本人の結び付け](#agent-person-binding)）。どの対象が失効したか `detail` に記載することが望ましい（SHOULD）。 |
+| `invalid_code` | 410 | インタラクションコードが認識されない、またはすでに消費された。 |
+| `slow_down` | 429 | ポーリングの頻度が高すぎる。間隔を5秒増やす。 |
+| `server_error` | 500 | 内部エラー。 |
+
+例:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/problem+json
+
+{
+  "error": "denied",
+  "detail": "ユーザーが要求を拒否しました。"
+}
+```
+
+## Scope {#scopes}
+
+scope は、エージェントがリソースで実行できる操作を定める。AAuth の scope 値には次の2種類がある。
+
+- **リソース scope**：リソース固有の認可許可（例：`data.read`、`data.write`、`data.delete`）。各リソースが独自の値を定義し、メタデータの `scope_descriptions` で人が読める説明を公開する。OAuth scope をすでに定義しているリソースは、AAuth でも同じ値を使うことが望ましい（SHOULD）。
+- **アイデンティティ scope**：[@!OpenID.Core] に従い、本人のアイデンティティクレームを要求する（例：`openid`、`profile`、`email`、`address`、`phone`）。アイデンティティ scope が含まれる場合、認可トークンに対応するアイデンティティクレームを含める。エンタープライズ拡張では [@OpenID.Enterprise] の `tenant` クレームと、SCIM（[@RFC7643]）が最初に定義した [@!RFC9068] の `groups` および `roles` クレームを扱う。
+
+リソーストークンは、リソースが `scope_descriptions` メタデータで定義したリソース scope と、PS が `scopes_supported` メタデータで宣言したアイデンティティ scope だけを含めなければならない（MUST）。
+
+scope は次の3箇所に現れる。
+
+1. **認可エンドポイント要求**（`scope`）：エージェントがリソースに要求する scope。
+2. **リソーストークン**（`scope`）：リソースが許可する scope。
+3. **認可トークン**（`scope`）：実際に許可された scope。リソーストークンの scope より広くしてはならない（MUST NOT）。
+
+PS はミッションのコンテキスト（存在する場合）とユーザーの同意に照らして要求 scope を評価する。AS はリソースポリシーに照らして評価する。いずれの当事者も許可する scope を狭めてよい。
+
+## アカウントの結び付け {#account-binding}
+
+リソースが同じ本人の複数アカウントを保持する場合がある。たとえば、複数アカウントを接続する AAuth と OAuth のプロキシや、複数ワークスペースに所属できる SaaS 製品が該当する。scope はエージェントが実行できる操作を示し、`account` は操作対象のアカウントを示す。
+
+認可エンドポイント要求の任意パラメーター `account`（[認可エンドポイント要求](#authorization-endpoint-request)）は、認可を1つのアカウントに結び付ける。値はメールアドレス、ワークスペース識別子、テナント ID など、リソース自身のアカウント名前空間に属する文字列である。この仕様は値の形式や意味を定めず、解釈するのはリソースだけである。
+
+要求に `account` が含まれていた場合、リソースはその値をリソーストークンの `account` クレームとして返す。PS または AS はそれを認可トークンにコピーし、リソースは受け取ったトークンに基づいてアカウントごとのアクセスを制御する。アカウントごとに異なる認可トークンとなる。`account` は `login_hint` ではない（[login_hint を使わない理由](#why-account-not-login-hint)）。
