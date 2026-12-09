@@ -1162,6 +1162,90 @@ AAuth に refresh token はない。認可トークンが期限切れになっ�
 
 ミッション固有 URL への要求には `action` メンバーが必須である。`action` がない、または認識されない場合、PS は `400 Bad Request` で拒否しなければならない。これは保留中ルートで同じ識別子を使う理由と同じであり（[確認へのエージェント応答](#agent-response-to-clarification)）、各 POST の内容が自己記述的になり、ルートを拡張可能にする。これらの要求のエラーは[ミッションエンドポイントエラー](#mission-endpoint-errors)で定義する。
 
+#### ミッション作成 {#mission-creation}
+
+エージェントは PS の `mission_endpoint` に提案を送ってミッションを作成する。エージェントは HTTP 署名 [[RFC9421]] を使った署名付き POST を行い、`jwt` スキームの `Signature-Key` ヘッダーでエージェントトークンを提示しなければならない（[HTTP Message Signatures プロファイル](#http-message-signatures-profile)）。
+
+提案にはエージェントが達成しようとする内容を Markdown で記述する。利用したいツールの一覧と、アクセスする予定のリソース一覧を含めてもよい。
+
+```json
+{
+  "description": "# 日本旅行の計画\n\n来月、大人2人で日本旅行を計画して予約する。予算は約5000ドル。予約前に旅程案を提示する。",
+  "tools": [
+    { "name": "WebSearch", "description": "Web を検索する" },
+    { "name": "BookFlight", "description": "航空券を予約する" },
+    { "name": "BookHotel", "description": "ホテルを予約する" }
+  ],
+  "resources": [
+    "https://flights.example",
+    "https://hotels.example"
+  ]
+}
+```
+
+**`resources`（任意）**。サーバー識別子の要件に適合する HTTPS URL の配列である（[サーバー識別子](#server-identifiers)）。PS は説明とともにこれらを本人へ提示し、承認したリソースごとに、承認応答で本人トークンを発行する（[ミッション承認](#mission-approval)）。これによりエージェントはリソースごとに別途要求する必要がなくなる。PS のポリシーに従う限り、エージェントは後から他のリソース用の本人トークンを取得してもよい。このリストはミッションの対象を制限しない。
+
+人による確認、質問、承認が必要な場合、PS は `202 Accepted` の遅延応答を返してもよい（[遅延応答](#deferred-responses)）。提案を拒否する PS は `denied` を返す（[ミッションエンドポイントエラー](#mission-endpoint-errors)）。この段階で PS とユーザーはエージェントと確認チャットを行い、ミッションの範囲を調整し、意図について質問し、必要なツールを相談してもよい（[確認チャット](#clarification-chat)）。PS またはユーザーは説明文を変更してもよい。承認されたミッションは元の提案と異なってもよい。
+
+#### ミッション承認 {#mission-approval}
+
+ミッションを承認すると、PS は承認済みミッションである**ミッションブロブ**と、その `s256`、承認したリソースごとの本人トークンを返す。
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "s256": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+  "mission": "eyJhZ2VudCI6ImFhdXRoOmFzc2lzdGFudEBhZ2VudC5leGFtcGxlIiwiYXBwcm92...",
+  "capabilities": ["interaction", "payment"],
+  "person_tokens": {
+    "https://flights.example": "eyJhbGc...",
+    "https://hotels.example": "eyJhbGc..."
+  }
+}
+```
+
+`mission` メンバーをデコードすると、次のミッションブロブになる。
+
+```json
+{
+  "agent": "aauth:assistant@agent.example",
+  "approved_at": "2026-04-07T14:30:00Z",
+  "expires_at": "2026-05-07T14:30:00Z",
+  "description": "# 日本旅行の計画\n\n来月、大人2人で日本旅行を計画して予約する。予算は約5000ドル。予約前に旅程案を提示する。",
+  "approved_tools": [
+    { "name": "WebSearch", "description": "Web を検索する" },
+    { "name": "Read", "description": "ファイルと Web ページを読む" }
+  ],
+  "approved_resources": [
+    "https://flights.example",
+    "https://hotels.example"
+  ]
+}
+```
+
+応答メンバー:
+
+- `s256`（必須）: ミッション識別子。`mission` をデコードして得られるバイト列の SHA-256 ダイジェストを、パディングなしの base64url でエンコードしたもの。
+- `mission`（必須）: パディングなしの base64url でエンコードされたミッションブロブ。エージェントはミッションを初めて使う前に、デコードしたバイト列に対して `s256` を検証すべきである。PS を無条件に信頼する場合は検証を省略してもよい。
+- `capabilities`（任意）: このセッションで PS が本人に代わって提供できる capability 文字列の配列（例 `interaction`、`payment`）。PS はプッシュ通知、メール、アクティブなセッションなど、現時点で本人に連絡できるかに基づいて決める。エージェントは自身の capability と合わせて `AAuth-Capabilities` 要求ヘッダーを構成する（[AAuth Capability Value Registry](#aauth-capability-value-registry)）。これはミッション期間ではなく現時点の状態を示し、ミッションブロブの一部でもダイジェストの対象でもない。
+- `person_tokens`（任意）: リソース識別子を本人トークンへ対応付けるオブジェクト（[本人トークン](#person-tokens)）。各トークンの `mission_s256` は `s256` に設定される。提案に `resources` が含まれている場合に返す。PS は発行を拒否したリソースを省略してもよい。エージェントは後から個別に要求できるが、拒否される場合もある。各トークンは独自の `exp` を持つため、有効期限を別途返さない。
+
+ミッションブロブには次を含めなければならない。
+
+- `agent`: エージェント識別子（`aauth:local@domain`）。
+- `approved_at`: ミッションが承認された日時を示す ISO 8601 タイムスタンプ。PS は、すでに承認したミッションと `s256` が同じミッションを承認してはならない。新しいブロブが過去に承認したものと同じバイト列になる場合、PS はより後の `approved_at` を設定する。秒未満の値を使ってもよい。
+- `description`: 承認されたミッションの範囲を記述する Markdown 文字列。
+
+ミッションブロブには次を含めてもよい。
+
+- `expires_at`: この時刻を過ぎると PS がミッションを終了済みとして扱う ISO 8601 タイムスタンプ。省略時は完了または失効まで有効である。ミッションに基づいて判断するすべての PS 処理経路は現在時刻と `expires_at` を比較し、期限を過ぎたミッションを終了済みとして扱わなければならない（[ミッション状態エラー](#mission-status-errors)）。PS は発行する本人トークンと認可トークンの期限を `expires_at` 以下に制限し（[本人トークンの構造](#person-token-structure)、[認可トークンの構造](#auth-token-structure)）、提示されたトークンを通じてこの上限を AS に伝える（[PS から AS へのトークン要求](#ps-to-as-token-request)）。リソーストークンの有効期間はこれとは独立している（[リソーストークンの構造](#resource-token-structure)）。
+- `approved_tools`: PS の権限エンドポイントで呼び出し単位の許可を得なくても、エージェントが使用できるツールオブジェクト（`name` と `description`）の配列（[権限エンドポイント](#permission-endpoint)）。プロトコルはこのリストを強制しない（[ツールを強制しない理由](#why-tools-are-not-enforced)）。
+- `approved_resources`: 提案の `resources` から選び、本人がミッションで承認したリソース識別子の配列。エージェントが作業を始める前に本人が何を承認したかを監査できる。このリストは制限ではない。PS のポリシーに従ってエージェントはミッション中に他のリソース向けの本人トークンを取得してもよい。そのアクセスはブロブではなくミッションログに記録される。
+
+上記メンバーは最低限の集合であり、閉じた集合ではない。PS は追加メンバーを含めてもよく、関連仕様が追加メンバーを定義してもよい。読み手は認識できないメンバーを無視しなければならない（[AAuth Capability Value Registry](#aauth-capability-value-registry)）。`s256` は PS が保存するバイト列を対象とするため、追加メンバーを含むブロブは、それを含まないブロブとは異なる識別子になる。これは異なるミッションを正しく区別する。ミッションブロブのメンバー名は本仕様が管理する。関連仕様で定義する場合、名前の衝突を避けるため本仕様と調整すべきである。
+
 #### リソース開始インタラクション {#resource-initiated-interaction}
 
 リソーストークンに `interaction` クレームが含まれる場合（[リソーストークンの構造](#resource-token-structure）、PS が認可トークンを発行する前に、リソース独自のユーザー向けフローが必要となる。通常は第三者サービスでの OAuth 認可などである。PS は自身の同意を求める前にリソースのインタラクションを完了する。ユーザーがリソース側で拒否した場合、PS の同意取得を続けても意味がない。
