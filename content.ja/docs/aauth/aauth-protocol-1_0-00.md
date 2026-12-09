@@ -1889,3 +1889,71 @@ AAuth は RFC 9728 の `resource` フィールドではなく `issuer` を使い
 - `callback_endpoint`（任意）：エージェントの HTTPS コールバックエンドポイントの URL（[ユーザーインタラクション](#user-interaction)）。
 - `event_endpoint`（任意）：リソースからイベントトークンを受信する HTTPS URL。AAuth Events をサポートする場合は必須となる（[@?AAuth.Events]）。
 - `localhost_callback_allowed`（任意）：真偽値。既定値は `false`。
+
+### Person Server のメタデータ {#ps-metadata}
+
+`/.well-known/aauth-person.json` で公開する。
+
+```json
+{
+  "issuer": "https://ps.example",
+  "name": "Example Person Server",
+  "description": "**Example Person Server** は、本人に代わって動作するエージェントの管理と、その活動の確認を支援します。",
+  "logo_uri": "https://ps.example/logo.png",
+  "logo_dark_uri": "https://ps.example/logo-dark.png",
+  "documentation_uri": "https://ps.example/docs",
+  "tos_uri": "https://ps.example/tos",
+  "policy_uri": "https://ps.example/privacy",
+  "auth_token_endpoint": "https://ps.example/token",
+  "person_token_endpoint": "https://ps.example/person",
+  "mission_endpoint": "https://ps.example/mission",
+  "permission_endpoint": "https://ps.example/permission",
+  "audit_endpoint": "https://ps.example/audit",
+  "interaction_endpoint": "https://ps.example/interaction",
+  "mission_control_endpoint": "https://ps.example/mission-control",
+  "jwks_uri": "https://ps.example/.well-known/jwks.json"
+}
+```
+
+役割固有のフィールド:
+
+- `issuer`（必須）：PS の HTTPS URL。PS が発行する JWT の `iss` クレームに設定する。
+- `jwks_uri`（必須）：PS の JSON Web Key Set の URL。
+- `auth_token_endpoint`（必須）：エージェントがトークン要求を送る URL（[PS トークンエンドポイント](#ps-token-endpoint)）。
+- `person_token_endpoint`（必須）：エージェントがリソース向けの本人トークンを要求する URL（[本人トークンのエンドポイント](#person-token-endpoint)）。
+- `mission_endpoint`（任意）：エージェントが自ら所有するミッションを提案、更新、完了する URL（[ミッション](#missions)）。各ミッションの URL は `{mission_endpoint}/{mission_s256}` となる。
+- `permission_endpoint`（任意）：リモートリソースが制御しない操作について、エージェントが許可を要求する URL（[許可エンドポイント](#permission-endpoint)）。
+- `audit_endpoint`（任意）：エージェントが実行した操作を記録する URL（[監査エンドポイント](#audit-endpoint)）。
+- `interaction_endpoint`（任意）：エージェントが PS を通じてユーザーとのインタラクションを中継する URL（[インタラクションエンドポイント](#interaction-endpoint)）。
+- `mission_control_endpoint`（任意）：ミッションの所有者以外の当事者がミッションを読み取り、管理するための PS の制御プレーンの URL（[ミッション管理](#mission-management)）。認証モデル、操作、応答はこの文書の対象外である。PS は導入環境における人間向け管理画面としても使ってよい（MAY）。ミッション制御の付随仕様を策定する予定である（[関連仕様](#related-specifications)）。
+- `revocation_endpoint`（推奨）：エージェントプロバイダーが自ら発行したエージェントトークンを失効させる URL。また、リソースが PS の保持するリソーストークンを失効させる URL（[トークンの失効](#token-revocation)）。
+- `scopes_supported`（推奨）：PS がサポートする scope 値の配列。`openid`、`profile`、`email` などのアイデンティティ scope と、`tenant`、`groups`、`roles` などのエンタープライズ scope を含む。
+- `claims_supported`（推奨）：PS が提供できるアイデンティティクレーム名の配列。例として `sub`、`email`、`name`、`tenant` がある。
+
+適合 PS が公開する必須フィールドは `issuer`、`jwks_uri`、`auth_token_endpoint`、`person_token_endpoint` の4つだけである。任意のエンドポイントを加えると、ミッション、許可確認、監査、本人への中継チャネルを利用できるが、適合要件は増えない。
+
+### Access Server のメタデータ {#access-server-metadata}
+
+`/.well-known/aauth-access.json` で公開する。
+
+```json
+{
+  "issuer": "https://as.resource.example",
+  "name": "Example Access Server",
+  "description": "**Example Access Server** は Example リソースへのアクセスを発行します。",
+  "logo_uri": "https://as.resource.example/logo.png",
+  "logo_dark_uri": "https://as.resource.example/logo-dark.png",
+  "documentation_uri": "https://as.resource.example/docs",
+  "tos_uri": "https://as.resource.example/tos",
+  "policy_uri": "https://as.resource.example/privacy",
+  "auth_token_endpoint": "https://as.resource.example/token",
+  "jwks_uri": "https://as.resource.example/.well-known/jwks.json"
+}
+```
+
+役割固有のフィールド:
+
+- `issuer`（必須）：AS の HTTPS URL。AS が発行する認可トークンの `iss` クレームに設定する。
+- `jwks_uri`（必須）：AS の JSON Web Key Set の URL。
+- `auth_token_endpoint`（必須）：PS がトークン要求を送る URL（[AS トークンエンドポイント](#as-token-endpoint)）。
+- `revocation_endpoint`（推奨）：PS がこの AS に提示した本人トークンを失効させる URL。また、リソースが `aud` にこの AS を指定するリソーストークンを失効させる URL（[トークンの失効](#token-revocation)）。
