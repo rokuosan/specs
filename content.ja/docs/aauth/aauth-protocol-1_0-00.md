@@ -886,6 +886,101 @@ PS は次のいずれかを返す。
 
 ミッションが複数のリソースを必要とする場合など、エージェントは複数のトークン要求を同時に PS へ送ってもよい。それぞれに独自の保留 URL とライフサイクルがあり、PS は個別に処理しなければならない。同時に発生するユーザーインタラクションを同意プロンプトの一括処理や直列化で管理するかは、PS が選択する。
 
+#### 同意内容の提示 {#consent-presentation}
+
+同意画面には2つの情報源からの内容が表示される。判断する本人が、それぞれの出所を区別できなければならない。
+
+**リソース表明情報**は、アクセスを実行する当事者に由来する。リソースメタデータ（[リソースメタデータ](#resource-metadata）の `name`、`description`、`logo_uri`、`scope_descriptions`、リソーストークンに含まれるクレーム（[リソースアクセス](#resource-tokens)）、R3 文書の `display` セクション（[[AAuth.R3]]）が該当する。
+
+**エージェント表明情報**は、アクセスを要求する当事者に由来する。トークン要求の `justification`、`platform`、`device` パラメーター（[PS トークンエンドポイント](#ps-token-endpoint））、およびエージェントの確認応答（[確認チャット](#clarification-chat)）が該当する。表現を選ぶのはエージェントであり、信じてもらうことで利益を得るのもエージェントである。
+
+PS は同意画面を表示するとき、リソース表明情報とエージェント表明情報を視覚的に区別し、エージェント表明情報をエージェントに帰属させなければならない。同じ操作を対象とするリソース表明情報がある場合、PS はエージェント表明情報だけに基づいて認可を判断してはならない。
+
+いずれの要件も正当化の説明を非表示にするものではない。エージェント自身の主張として提示する。Supervisor（[役割](#roles)）が画面を読む本人ではなく Supervision Server である場合も、PS はその状況に適した方法で同じ区別を伝えなければならない。
+
+#### 確認チャット {#clarification-chat}
+
+同意の際、ユーザーはエージェントが示した正当化の説明について質問してもよい。PS が質問をエージェントへ届け、エージェントが応答することで、エージェントがユーザーと直接連絡する経路を持たなくても、本人は同意画面で確認を行える。
+
+確認チャットをサポートするエージェントは、`clarification` capability を宣言する（[AAuth Capability Value Registry](#aauth-capability-value-registry)）。
+
+##### 確認要求 {#requirement-clarification}
+
+処理を続ける前に受信者の回答が必要なサーバーは、`202 Accepted` 応答と `requirement=clarification` を使わなければならない。本文には質問を含む `clarification` フィールドを必ず含め、`timeout` と `options` を含めてもよい。
+
+```http
+HTTP/1.1 202 Accepted
+Location: /pending/abc123
+Retry-After: 0
+Cache-Control: no-store
+AAuth-Requirement: requirement=clarification
+Content-Type: application/json
+
+{
+  "status": "pending",
+  "clarification": "カレンダーへの書き込みアクセスが必要なのはなぜですか？",
+  "timeout": 120
+}
+```
+
+本文のフィールド:
+
+- `clarification`（必須）: 質問を含む Markdown 文字列。
+- `timeout`（任意）: サーバーが要求をタイムアウトさせるまでの秒数。受信者は期限までに応答しなければならない。
+- `options`（任意）: 質問に選択肢がある場合、その文字列値の配列。
+
+受信者は[確認へのエージェント応答](#agent-response-to-clarification)に示す操作のいずれかで応答しなければならない。この要件は、ユーザーの質問をエージェントに届ける PS と、PS に確認を求める AS が使用する。
+
+##### 確認へのエージェント応答 {#agent-response-to-clarification}
+
+エージェントは次のいずれかで確認要求に応答しなければならない。
+
+1. **確認への応答**: 保留 URL に `action` が `clarification_response` の POST を送る。
+2. **要求の更新**: 新しい `resource_token` とともに `action` が `updated_request` の POST を保留 URL に送る。
+3. **要求のキャンセル**: 保留 URL に DELETE を送る。
+
+POST 本文には `action` メンバーを含めなければならない。`action` がない、または認識できない場合、サーバーは `400 Bad Request` で拒否しなければならない。
+
+###### 確認への応答
+
+```http
+POST /pending/abc123 HTTP/1.1
+Host: ps.example
+Content-Type: application/json
+Signature-Key: sig=jwt;jwt="eyJhbGc..."
+
+{
+  "action": "clarification_response",
+  "clarification_response":
+    "挙げていただいた参加者に会議への招待を作成する必要があります。"
+}
+```
+
+`clarification_response` の値は Markdown 文字列であり、エージェント表明情報として提示する（[同意内容の提示](#consent-presentation)）。POST 後、エージェントは GET によるポーリングを再開する。
+
+###### 更新した要求
+
+たとえば scope を縮小した新しいリソーストークンをリソースから取得し、そのトークンと、リソースで取得時に提示した `presented_token` を保留 URL に POST してもよい。
+
+```json
+{
+  "action": "updated_request",
+  "resource_token": "eyJ...",
+  "presented_token": "eyJ...",
+  "justification": "要求を読み取り専用アクセスに変更しました。"
+}
+```
+
+`presented_token` は必須である。PS は保留中の要求を置き換える前に、[リソーストークンの検証](#resource-token-verification)の手順3を含めて両トークンの組を検証し、同節に定めるエラーを使う。新しいリソーストークンの `iss`、`ps`、`sub`、`agent_jkt`、`mission_s256`、`tenant` は元のトークンと同じでなければならない。`presented_jti` は異なってもよいが、同時に送信した `presented_token` の `jti` と一致しなければならない。PS は更新された要求をユーザーに提示する。AS からの確認要求に `updated_request` で応答する PS は、同じ本文を AS の保留 URL に送信する。AS は同様に両トークンを検証する（[PS から AS へのトークン要求](#ps-to-as-token-request)）。`justification` は任意だが推奨される。POST への応答は[遅延応答の状態機械](#deferred-response-state-machine)に従う。
+
+###### 要求のキャンセル
+
+エージェントは署名付き DELETE を保留 URL に送り、要求をキャンセルしてもよい。PS は同意セッションを終了し、エージェントが要求を取り下げたことをユーザーに知らせる。その後、保留 URL への要求には `410 Gone` を返す。
+
+##### 確認回数の上限
+
+PS は確認ラウンド数に上限を設けなければならない。上限は5回が推奨される。確認への応答は信頼できない入力であり、表示前にサニタイズしなければならない（[信頼できない入力](#untrusted-input)）。
+
 #### リソース開始インタラクション {#resource-initiated-interaction}
 
 リソーストークンに `interaction` クレームが含まれる場合（[リソーストークンの構造](#resource-token-structure）、PS が認可トークンを発行する前に、リソース独自のユーザー向けフローが必要となる。通常は第三者サービスでの OAuth 認可などである。PS は自身の同意を求める前にリソースのインタラクションを完了する。ユーザーがリソース側で拒否した場合、PS の同意取得を続けても意味がない。
