@@ -1796,3 +1796,96 @@ PS または AS が下流アクセスのためにユーザーとのインタラ�
 +サブエージェントとの関係は、両方のトークンを発行し `parent_agent` の結び付きを保持する PS が記録する。リソースが受け取るトークンには、この関係は含まれない。
 +
 +サブエージェントの認可はすべて親を経由するため、親は制御を維持し、要求を拒否し、権限を狭め、レートを制限できる。失効も連鎖する。親の許可を失効させると、次のサブエージェント認可が失敗する。発行済みの認可トークンは通常どおり期限切れになる（有効期間は最大1時間）。親のエージェントトークンを失効させると、PS が親を介した要求で発行した本人トークンと認可トークンも失効する（[失効の連鎖](#revocation-cascade)）。
+
+# プロトコルの基本要素 {#protocol-primitives}
+
+この節は、前の節で使った仕組みの規範的な参照先である。識別子、メタデータ文書、HTTP メッセージ署名、鍵の発見、共通 JWT プロファイル、要件応答、機能、遅延応答、エラー応答、scope、アカウントの結び付け、トークンの失効を定める。それぞれの仕組みの背景は、最初に使う箇所で説明する。
+
+## 識別子 {#identifiers-and-discovery}
+
+### サーバー識別子
+
+エージェントプロバイダー、リソース、Access Server、Person Server を識別するメタデータ文書の `issuer` 値は、次の要件を満たさなければならない（MUST）。
+
+- `https` スキームを使う。
+- スキームとホストだけを含める。ポート、パス、クエリー、フラグメントは含めない。
+- 末尾にスラッシュを付けない。
+- 小文字で記述する。
+- 国際化ドメイン名は [@!RFC5890] が定める ASCII 互換エンコーディング（ACE）の A-label 形式にする。
+
+有効な識別子:
+
+- `https://agent.example`
+- `https://xn--nxasmq6b.example`（ACE 形式の国際化ドメイン名）
+
+無効な識別子:
+
+- `http://agent.example`（HTTPS ではない）
+- `https://Agent.Example`（小文字ではない）
+- `https://agent.example:8443`（ポートを含む）
+- `https://agent.example/v1`（パスを含む）
+- `https://agent.example/`（末尾にスラッシュがある）
+
+実装はサーバー識別子を文字列の完全一致で比較しなければならない（MUST）。
+
+### エンドポイントとその他の URL
+
+拡張で定義されるメンバーも含め、名前が `_endpoint` で終わるメタデータメンバーの値は `https` スキームを使い、クエリー文字列とフラグメントを含めてはならない（MUST NOT）。`jwks_uri`、`tos_uri`、`policy_uri`、`logo_uri`、`logo_dark_uri` の値も `https` スキームを使わなければならない（MUST）。
+
+例外として、エージェントのメタデータで `localhost_callback_allowed` が `true` の場合、エージェントはインタラクションエンドポイントの `callback` パラメーターに、`callback_endpoint` の代わりとしてループバックコールバック URL を使ってもよい（MAY）。スキームは `http` とし、`http://localhost` または `http://127.0.0.1` を指定する。ポートは任意である。
+
+## メタデータ文書 {#metadata-documents}
+
+各参加者は well-known URL にメタデータを公開する（[@!RFC8615]）。
+
+メタデータ文書を取得した実装は、`issuer` メンバーが存在し、その値が取得元 URL から `/.well-known/{dwk}` を取り除いた URL とバイト単位で一致することを検証しなければならない（MUST）。`issuer` がない文書は `issuer_missing` で、`issuer` が一致しない文書は `issuer_mismatch` で拒否する（[@!OpenID.SignatureKeys]）。これは認可サーバーメタデータに関して [@!RFC8414] 第3.3節が要求する検査である。あるドメインで公開された文書が別のドメインの `issuer` を名乗ることを防ぐ。
+
+`issuer` の検査と JWKS の発見（[JWKS の発見](#jwks-discovery)）は、オリジンを信頼する。HTTPS でそのオリジンに応答できる者は、そのオリジンのメタデータと鍵を公開できる。より強い結び付けが必要な構成では、OpenID Federation Well-Known Binding 1.0 に従ってメタデータ文書と JWKS を OpenID Federation Trust Chain に結び付けてもよい（MAY、[@?OpenID.Federation.WellKnownBinding]）。
+
+次のフィールドは、4種類すべてのメタデータ文書（`aauth-agent.json`、`aauth-resource.json`、`aauth-person.json`、`aauth-access.json`）で同じ意味を持つ。
+
+| フィールド | 要件 | 説明 |
+|---|---|---|
+| `issuer` | 必須 | サーバーの HTTPS URL。文書の取得元 URL と一致しなければならない。サーバーが発行する JWT の `iss` クレームに設定する。 |
+| `jwks_uri` | 必須（役割ごとの要件を参照） | サーバーの JSON Web Key Set の URL。 |
+| `accept_signature_algs` | 任意 | サーバーの検証者が受け入れる、完全指定の JWS アルゴリズム識別子を列挙した JSON 配列。応答の `Accept-Signature-Alg` ヘッダーと同じ意味を持つ（[@!OpenID.SignatureKeys]）。すべてのエンドポイントを対象とするサーバー単位の一覧であり、省略してもよい（MAY）。 |
+| `name` | 任意 | 人が読める表示名。 |
+| `description` | 任意 | 同意画面やダッシュボードに表示するサーバーの説明を記述した Markdown 文字列。表示前に無害化しなければならない（MUST）。 |
+| `logo_uri` | 任意 | サーバーのロゴの URL。`https` を使わなければならない（MUST）。 |
+| `logo_dark_uri` | 任意 | 暗い背景向けのサーバーロゴの URL。`https` を使わなければならない（MUST）。 |
+| `documentation_uri` | 任意 | 開発者向けドキュメントの URL。`https` を使わなければならない（MUST）。 |
+| `tos_uri` | 任意 | 利用規約の URL。`https` を使わなければならない（MUST）。 |
+| `policy_uri` | 任意 | プライバシーポリシーの URL。`https` を使わなければならない（MUST）。 |
+
+AAuth は RFC 9728 の `resource` フィールドではなく `issuer` を使い、RFC 9728 の `resource_` 接頭辞付きフィールド名ではなく接頭辞のないフィールド名を使う（[issuer を使う理由](#why-issuer-not-resource)）。
+
+役割ごとの節では、その役割に固有のフィールドと要件の違いを示す。実装は認識しないメンバーを無視しなければならない（MUST）。
+
+### エージェントプロバイダーのメタデータ {#agent-provider-metadata}
+
+`/.well-known/aauth-agent.json` で公開する。
+
+```json
+{
+  "issuer": "https://ap.example",
+  "jwks_uri": "https://ap.example/.well-known/jwks.json",
+  "name": "Example Agent Provider",
+  "description": "**Example Agent Provider** issues identities to agents.",
+  "logo_uri": "https://ap.example/logo.png",
+  "logo_dark_uri": "https://ap.example/logo-dark.png",
+  "documentation_uri": "https://ap.example/docs",
+  "callback_endpoint": "https://ap.example/callback",
+  "event_endpoint": "https://ap.example/events",
+  "localhost_callback_allowed": true,
+  "tos_uri": "https://ap.example/tos",
+  "policy_uri": "https://ap.example/privacy"
+}
+```
+
+役割固有のフィールド:
+
+- `issuer`（必須）：エージェントプロバイダーの HTTPS URL。発行するエージェント識別子の `domain` となり、エージェントトークンの `iss` クレームに設定する。
+- `jwks_uri`（必須）：エージェントプロバイダーの JSON Web Key Set の URL。
+- `callback_endpoint`（任意）：エージェントの HTTPS コールバックエンドポイントの URL（[ユーザーインタラクション](#user-interaction)）。
+- `event_endpoint`（任意）：リソースからイベントトークンを受信する HTTPS URL。AAuth Events をサポートする場合は必須となる（[@?AAuth.Events]）。
+- `localhost_callback_allowed`（任意）：真偽値。既定値は `false`。
