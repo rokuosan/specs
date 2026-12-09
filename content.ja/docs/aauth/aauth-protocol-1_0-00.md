@@ -3418,3 +3418,26 @@ OAuth 2.0（[@!RFC6749]）は委任アクセスのために設計された。ユ
 Model Context Protocol（MCP）はこれらの制約を示す。MCP はエージェントとサーバー間の認可に OAuth 2.1 を採用したが、エージェントがすべてのサーバーに事前登録できないため、すぐに Dynamic Client Registration（[@RFC7591]）を必要とした。しかし登録してもサーバーごとに異なる `client_id` が発行されるため、エージェントは移植可能なアイデンティティを持たない。トークンは Bearer 認証情報なので、盗まれると全面的なアクセスを許す。リソースのアイデンティティもなく、サーバーは自身が誰か暗号学的に証明しない。ガバナンス層もなく、ミッション、許可管理、監査記録がない。認可モデルはサーバーごとに分かれ、各 MCP サーバーが独自の認可サーバーを持つため、エージェントは個別に発見して登録しなければならない。MCP の経験から、OAuth で最初の API 呼び出しを可能にできても、信頼ドメインを越えて動くエージェントに必要なアイデンティティ、ガバナンス、フェデレーションまでは提供できないと分かる。
 
 これらの変更を OAuth に積み重ねると後方互換性が損なわれ、元の OAuth と認識できないものになる。そこで AAuth はエージェントモデルのために新しいプロトコルとして設計された。AAuth は OAuth を補完する。リソースは既存 OAuth 基盤を AAuth-Access トークンの背後で包める。PS はユーザー認証を OpenID Connect プロバイダーに委任できる。
+
+# 謝辞
+
+著者は概念と初期草案へのフィードバックを寄せた査読者、および課題やプルリクエストを提出した次の貢献者に感謝する。Aaron Parecki、Ben McAdams、Christian Posta、Danny Fuhriman、Dasith Wijesiriwardena、David Brossard、Frederik Krogsdal Jacobsen、He Gu、Jared Hanson、Jeoffrey Haeyaert、João André Marques、Joi Ito、Joshua Gay、Karl McGuinness、Ken Huang、Lukas Friman、Mark Hendrickson、Mayur Agnihotri、Nate Barbettini、Nick Gamb、Paul Carleton、Rohan Harikumar、Sanjay Dalal、Scott Motte、Wils Dawson、Yolanda Cao、Zeeshan Khan。
+
+# 通知
+
+Copyright (c) 2026 The OpenID Foundation.
+
+OpenID Foundation（OIDF）は、すべての貢献者、開発者、実装者、その他の関係者に対し、仕様策定、および本書に基づく実装者草案、最終仕様、正誤表を取り込んだ最終仕様の実装のみを目的として、本実装者草案、最終仕様、または正誤表を取り込んだ最終仕様を複製し、二次的著作物を作成し、配布し、実演し、表示するための、非独占的、無償、全世界的な著作権ライセンスを付与する。ただし、素材の出典として OIDF を表示すること。この表示は OIDF による推奨または承認を意味しない。
+
+本仕様で説明する技術は、OpenID Foundation の会員その他を含むさまざまな関係者の貢献によって提供された。OpenID Foundation は技術を配布できるようにするための措置を講じているが、本仕様に記載された技術の実装または使用に関して主張される可能性がある知的財産権その他の権利の有効性または範囲について立場を表明しない。また、そのような権利に関するライセンスが利用可能かどうかを独自に調査したと表明するものでもない。OpenID Foundation と本仕様への貢献者は、本仕様に関して、商品性、非侵害性、特定目的への適合性、権原を含む一切の保証（明示、黙示その他を問わない）を行わず、ここに明示的に否認する。本仕様を実装する際のリスクは実装者が負う。OpenID の知的財産権ポリシー（openid.net に掲載）は、貢献者に対し、他の貢献者および実装者に対して特定の特許請求を行使しない旨を約束するよう求めている。OpenID は、本仕様を実践するために必要となる可能性がある技術を対象とする著作権、特許、特許出願、その他の専有権について、関係者からの情報提供を求める。
+
+# 文書履歴
+
+[[ 最終仕様から削除すること ]]
+
+- -00
+  - `draft-hardt-oauth-aauth-protocol-11` と、-12 編集者版での変更をもとに、AAuth Protocol 1.0 として OpenID Foundation AAuth Working Group に提出。
+  - 他の AAuth 草案および HTTP Signature Keys への参照を、OpenID Foundation の仕様に向けた。
+  - BCP 14 のキーワードに関する段落を明記した。以前は `{::boilerplate bcp14-tagged}` というマークアップがそのまま表示されていた。
+  - Implementation Status を削除した。既知の実装は https://github.com/openid/aauth/blob/main/resources.md#implementations に掲載されている。
+  - IANA 登録の変更管理者を OpenID Foundation AAuth Working Group とした。
