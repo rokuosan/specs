@@ -2057,3 +2057,86 @@ Signature-Key: sig=jwks_uri;id="https://ps.example";
 受信者は `id` から呼び出し元のアイデンティティを解決する。その値は当該サーバーが発行するすべてのトークンの `iss` である。下流リソースへアクセスするためにエージェントとして動作するリソース（[マルチホップのリソースアクセス](#multi-hop)）は、エージェントとして署名する。つまり、自身のエージェントトークンを `jwt` スキームで提示する。
 
 AAuth は `hwk` スキームを使わない。エージェントトークンが AAuth の最小限の認証情報である。`jkt-jwt` スキームは、エージェントプロバイダーの鍵更新手順だけで使う（[@?I-D.hardt-aauth-bootstrap]）。
+
+### 署名（エージェント）
+
+エージェントは各要求に HTTP Message Signature（[@!RFC9421]）を作成し、`Signature-Key`、`Signature-Input`、`Signature` の各ヘッダーを含める。
+
+#### 署名対象コンポーネント {#covered-components}
+
+署名には次の派生コンポーネントとヘッダーフィールドを含めなければならない（MUST）。
+
+- `@method`：HTTP 要求メソッド（[@!RFC9421] 第2.2.1節）
+- `@authority`：宛先ホスト（[@!RFC9421] 第2.2.3節）
+- `@path`：要求パス（[@!RFC9421] 第2.2.6節）
+- `signature-key`：`Signature-Key` ヘッダーの値
+
+要求対象にクエリーがある場合、署名には `@query` も含めなければならない（MUST、[@!RFC9421] 第2.2.7節）。
+
+PS または AS のエンドポイント、リソースの認可エンドポイント（[認可エンドポイント要求](#authorization-endpoint-request)）、または任意の失効エンドポイント（[トークンの失効](#token-revocation)）へ本文付き要求を送る場合、署名には次の項目も含めなければならない（MUST）。
+
+- `content-digest`：`Content-Digest` ヘッダーの値（[@!RFC9530]）
+- `content-type`：`Content-Type` ヘッダーの値
+
+リソースは、追加で必要なコンポーネントを `additional_signature_components` で宣言する（[リソースメタデータ](#resource-metadata)）。サーバーはさらに署名対象コンポーネントを要求してもよい（MAY）。エージェントはサーバーメタデータ、または `required_input` を含む `invalid_input` エラー応答から追加要件を知る（[署名対象コンポーネントを定める理由](#why-covered-components)）。
+
+次の例は、セッショントークンを含み、要求内容を完全に署名へ結び付ける。トークンと鍵の値はプレースホルダーである。
+
+```http
+GET /api/documents HTTP/1.1
+Host: resource.example
+Authorization: AAuth session-token-placeholder
+Signature-Input: sig=("@method" "@authority" "@path"
+    "authorization" "signature-key");created=1730217600
+Signature: sig=:BASE64URL-SIGNATURE-PLACEHOLDER:
+Signature-Key: sig=jwt;jwt="eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiYWEtYWdlbnQrand0Iiwia2lkIjoiYXAta2V5LTEifQ.PLACEHOLDER.PLACEHOLDER"
+```
+
+#### 署名パラメーター
+
+`Signature-Input` ヘッダー（[@!RFC9421] 第4.1節）には、次の署名パラメーターを含める（[@!RFC9421] 第2.3節）。
+
+- `created`（必須）：署名を作成した時刻を表す整数（Unix 時刻）。エージェントは現在時刻を設定しなければならない（MUST）。
+- `nonce`（任意）：ランダムな値。同じ `@method`、`@authority`、`@path`、`@query` の要求を1秒以内に複数送る場合、エージェントは `nonce` を含めることが望ましい（SHOULD）。署名の有効期間内では、同じ署名鍵に対して `nonce` を再利用してはならない（MUST NOT）。検証者は `nonce` を必須にしてはならない（MUST NOT）。
+
+エージェントは `alg` 署名パラメーターを含めてはならない（MUST NOT）。検証者は、含まれていても無視しなければならない（MUST、[@!RFC9421] 第3.3.7節）。アルゴリズムは鍵から決定する（[署名アルゴリズム](#signature-algorithms)）。
+
+エージェントは `keyid` パラメーターを含めないことが望ましい（SHOULD、[@!RFC9421] 第5.1節）。`Signature-Key` にも現れるラベルに `keyid` が含まれる場合、両者は同じ鍵を示さなければならず（MUST）、検証者は `Signature-Key` から鍵を取得しなければならない（MUST）。
+
+### 検証（サーバー） {#verification}
+
+AAuth 要求の `Signature-Key` ヘッダーには、メンバーを正確に1つ含める。サーバーはそのメンバーが示すラベルの署名を検証する。`Signature-Key` に複数のメンバーがある場合は `invalid_signature` を返す。要求に、別の方法で確立した鍵を使ってプロキシが加えた署名など、他の署名を含めてもよい（MAY、[@!RFC9421] 第4.3節）。それらは AAuth 署名ではなく、この文書では検証方法を定めない。
+
+サーバーは署名付き要求を受け取ったとき、その署名に対して次の手順を実行しなければならない（MUST）。いずれかの手順に失敗した場合は、適切な `Signature-Error` ヘッダーを付けた `401` 応答を返さなければならない（MUST、[@!OpenID.SignatureKeys]）。
+
+1. `Signature`、`Signature-Input`、`Signature-Key` ヘッダーを取得する。いずれかがない場合、または `Signature-Key` に複数のメンバーがある場合は `invalid_signature` を返す。
+2. `Signature-Input` が必須コンポーネント（[署名対象コンポーネント](#covered-components)）と、サーバーが追加で要求するコンポーネントを含むことを検証する。含まない場合は `required_input` を付けて `invalid_input` を返す。
+3. `created` パラメーターが存在し、サーバーの現在時刻から見て署名有効期間内であることを検証する。既定の期間は60秒であり、サーバーはメタデータの `signature_window` で異なる期間を告知してもよい（MAY）。`created` が期間より前の場合は `invalid_signature`、サーバー時刻より期間を超えて先の場合は `clock_skew` を返す。サーバーとエージェントは NTP を使って時刻を同期することが望ましい（SHOULD、[@RFC5905]）。
++4. `Signature-Key` メンバーのスキームを読む。サーバーが実装しないスキーム、この文書で定めるエンドポイントでは使わない本プロファイルのスキーム（[鍵素材](#keying-material)）、未登録の値などの場合は、サーバーが受け入れるスキームを示す `Accept-Signature-Scheme` ヘッダーを付けて `unsupported_scheme` を返す。認識しないスキームに対して、サーバーはスキーム固有または未定義の方法で失敗してはならない（MUST NOT）。
++5. スキームに従って `Signature-Key` ヘッダーから公開鍵を取得する（[@!OpenID.SignatureKeys]）。鍵を解析できない場合は `invalid_key`、`jwks_uri` から鍵が見つからない場合は `unknown_key`、JWT スキームの署名検証に失敗した場合は `invalid_jwt`、JWT が期限切れの場合は `expired_jwt` を返す。サーバーが `iat` の任意の上限（[共通の検証](#common-verification)）を適用していて、JWT の `iat` がサーバー時刻より有効期間を超えて先の場合は `clock_skew` を返す。JWT の検証には成功しているが失効情報を保持している場合は `revoked_jwt` を返す（[トークンの失効](#token-revocation)）。発行者のメタデータ文書が要件を満たさない場合は `issuer_missing` または `issuer_mismatch` を返す（[メタデータ文書](#metadata-documents)）。
++6. 取得した鍵の `alg` メンバーから署名アルゴリズムを決定する（[署名アルゴリズム](#signature-algorithms)）。`alg` がない、多相的な識別子である、またはサーバーが実装しないアルゴリズムや鍵種別を示す場合は、サーバーが受け入れるアルゴリズムを示す `Accept-Signature-Alg` ヘッダーを付けて `unsupported_algorithm` を返す。鍵の `kty` または `crv` が `alg` と一致しない場合は `invalid_key` を返す。
++7. 取得した公開鍵と決定したアルゴリズムを使って HTTP Message Signature を検証する（[@!RFC9421]）。検証に失敗した場合は `invalid_signature` を返す。
++
++`Accept-Signature-Alg` ヘッダーには、サーバーが受け入れるアルゴリズムだけを列挙する。未認証の呼び出し元に受け入れ可能な値を列挙すると情報開示の危険があると判断した場合、サーバーは `Accept-Signature-*` ヘッダーのいずれかを省略してもよい（MAY）。
++
++このプロファイルはすべての署名エラーに `401` を使う。OpenID Signature Keys 仕様では、その大半に `400` を使う（[署名失敗に 401 を使う理由](#why-401-signature-failures)）。`403` は署名の検証後にアクセスを拒否する場合に使う。[@!OpenID.SignatureKeys] に従い、その応答に `Signature-Error`、`Accept-Signature-Scheme`、`Accept-Signature-Alg` ヘッダーを含めてはならない（MUST NOT）。これは `403` で返す AAuth エラーにも適用する（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)、[ミッションエンドポイントのエラー](#mission-endpoint-errors)、[ポーリングのエラーコード](#polling-error-codes)）。
+
+#### Signature-Key スキームの拒否 {#scheme-rejection}
+
+AAuth はエージェントに `jwt` スキームを要求するため（[鍵素材](#keying-material)）、他のスキームを提示する要求は手順4で拒否する。
+
+```http
+HTTP/1.1 401 Unauthorized
+Signature-Error: error=unsupported_scheme
+Accept-Signature-Scheme: jwt
+```
+
+AAuth 以外のクライアントにもサービスを提供するリソースは、他のスキームを追加で受け入れてもよい（MAY）。その場合は受け入れるスキームをすべて列挙しなければならない（MUST）。`Accept-Signature-Scheme` はすべての呼び出し元に対してサーバーが受け入れるスキームを示す。一方、`AAuth-Requirement: requirement=agent-token` は AAuth エージェントトークンが必要であることを示す（[エージェントトークンの要求](#requirement-agent-token)）。
+
+#### 有効期間とリプレイ {#freshness-and-replay}
+
+`created` パラメーターが主なリプレイ対策となる。署名を取得されても、有効期間が過ぎれば利用できない。`expires` は任意である。サーバーは存在する場合に従い、過去の `expires` を持つ要求を拒否しなければならない（MUST）。
+
+有効期間内では、検証者は `(signing-key-thumbprint, created, nonce, @method, @authority, @path, @query)` をキーとする短期間のキャッシュを保持し、重複する組を拒否してもよい（MAY）。`nonce` と `@query` がない場合は空値として扱う。リソーストークンは単一のトークン要求で消費されるため、PS と AS はリソーストークンについてリプレイキャッシュを保持する必要はない（[リソーストークン](#resource-tokens)）。
+
+バッチパイプラインやストア・アンド・フォワードなど、遅れて署名付きデータを初めて受け取る検証者は、署名時刻の基準として署名内の `created` を使う。`created` の時点で提示トークンが有効だったことを検証し、`created` から検証まで許容する時間差は自身のポリシーで決める。そのような検証者がリプレイキャッシュを使う場合、受け入れる時間差を覆う期間保持しなければならない（MUST）。
