@@ -2342,3 +2342,95 @@ AAuth-Capabilities: interaction, clarification, payment
 エージェントはリソースへの署名付き要求に `AAuth-Capabilities` ヘッダーを含めることが望ましい（SHOULD）。PS エンドポイントへの要求には使わない。PS エンドポイントでは、代わりに `capabilities` 要求パラメーターを使う（[本人トークンのエンドポイント](#person-token-endpoint)、[PS トークンエンドポイント](#ps-token-endpoint)）。受信者は認識しない機能値を無視しなければならない（MUST）。ヘッダーがない場合、受信者は機能があると仮定してはならない（MUST NOT）。
 
 機能値は Token であり、現在はパラメーターを持たない。将来の機能値がパラメーターを定義してもよい（MAY）。受信者は認識しないパラメーターを無視し、ヘッダー全体を拒否してはならない（MUST NOT）。AAuth では一貫して認識しない内容を無視する。どの文書にもバージョンやスキーマ識別子は含まれない。受信者が理解しなければならないメンバーを定義する拡張は、その要件と、理解できない場合の動作を自ら示す。
+
+## 遅延応答 {#deferred-responses}
+
+AAuth エンドポイントは、要求を直ちに解決できない場合に `202 Accepted` 応答を返してもよい（MAY、[@!RFC9110]）。エージェントは元の要求の種類にかかわらず、`202` 応答を処理しなければならない（MUST）。
+
+### 初回要求
+
+エージェントは `Prefer` ヘッダー（[@!RFC7240]）を使って待機可能な時間を示し、要求を送る。
+
+```http
+POST /token HTTP/1.1
+Host: auth.example
+Content-Type: application/json
+Prefer: wait=45
+Signature-Key: sig=jwt;jwt="eyJhbGc..."
+
+{
+  "resource_token": "eyJhbGc..."
+}
+```
+
+### 保留中の応答 {#pending-response}
+
+サーバーが指定された待機期間内に要求を解決できない場合、次の応答を返す。
+
+```http
+HTTP/1.1 202 Accepted
+Location: /pending/f7a3b9c
+Retry-After: 0
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "status": "pending"
+}
+```
+
+ヘッダー:
+
+- `Location`（必須）：保留中 URL。応答したサーバーと同じオリジンでなければならない（MUST）。
+- `Retry-After`（必須）：ポーリング前にエージェントが待つ秒数。`0` は直ちに再試行することを示す。指定秒数待つことが望ましい（SHOULD）。
+- `Cache-Control: no-store`（必須）。
+- `AAuth-Requirement`（任意）：ユーザーとのインタラクションまたは承認が必要な場合に含める（[要件応答](#requirement-responses)）。
+
+`Location` のない `202` は保留中応答ではない。遅延実行した呼び出しの結果など、要求に対する応答そのものであり（[遅延認可トークン](#deferred-auth-token)）、ポーリングを終了する。
+
+本文のフィールド:
+
+- `status`（必須）：要求が待機中の間は `"pending"`。ユーザーがインタラクションエンドポイントに到達したときは `"interacting"`。エージェントは認識しない `status` 値を `"pending"` として扱い、ポーリングを続けなければならない（MUST）。
+
+`AAuth-Requirement` の値に応じて、追加の本文フィールドを含めてもよい。たとえば `requirement=clarification` では `clarification` と `timeout`、`requirement=claims` では `required_claims` を含める。
+
+### GET によるポーリング
+
+`202` を受け取った後、エージェントは以後のすべての要求で `Location` URL に GET を使い、元の要求本文を再送しない。例外として、確認の対話では、確認への応答または更新した要求を送るために POST を使う（[エージェントから確認への応答](#agent-response-to-clarification)）。
+
+エージェントは `Retry-After` の値を守らなければならない（MUST）。ヘッダーがない場合、既定のポーリング間隔は5秒である。サーバーが `429 Too Many Requests` を返した場合、エージェントはポーリング間隔を5秒増やさなければならない（MUST）。これは [@RFC8628] 第3.5節に従う線形バックオフである。ポーリング要求に `Prefer: wait=N` ヘッダー（[@!RFC7240]）を含めてもよい（MAY）。
+
+### 遅延応答の状態遷移
+
+次の状態遷移は、`202 Accepted` を返すすべての AAuth エンドポイントに適用する。`202` 以外の応答、または `Location` のない `202`（[保留中の応答](#pending-response)）はポーリングを終了する。
+
+```
+初回要求（Prefer: wait=N を指定）
+    |
+    +-- 200 --> 完了。応答本文を処理する
+    +-- 202 --> Location URL を記録し、要件とコードを確認する
+    |           （Location がない場合は応答が結果なので完了）
+    +-- 400 --> 要求が無効。error を確認し、修正して再試行する
+    +-- 401 --> 署名が無効。認証情報を確認する
+    |           リソースのチャレンジなら認可トークンを取得する
+    +-- 402 --> 支払いが必要。支払いを済ませ Location をポーリングする
+    +-- 403 --> 拒否。error（denied、user_unreachable、mission_terminated）を確認する
+    +-- 404 --> mission_not_found。その mission_s256 の使用を中止する
+    +-- 500 --> サーバーエラー。最初からやり直す
+    +-- 502 --> as_unreachable。新しいリソーストークンを取得し、待機後に再試行する
+    +-- 503 --> Retry-After に従って待ち、再試行する
+               |
+               GET Location（Prefer: wait=N を指定）
+               |
+               +-- 200 --> 完了。応答本文を処理する
+               +-- 202 --> ポーリング継続（status と clarification を確認）
+               |           status=interacting ならユーザーへの再案内を止める
+               |           Location がない場合は応答が結果なので完了
+               +-- 403 --> 拒否または中断。ユーザーに通知する
+               +-- 408 --> 期限切れ。新しい要求を開始してもよい
+               +-- 410 --> 消滅。再試行してはならない
+               +-- 429 --> ポーリング間隔を5秒増やす
+               +-- 500 --> サーバーエラー。最初からやり直す
+               +-- 502 --> as_unreachable。新しいリソーストークンを取得し、待機後に再試行する
+               +-- 503 --> 一時的な利用不可。Retry-After に従って待つ
+```
