@@ -681,3 +681,37 @@ Content-Type: application/json
 5. `ps` がエージェント自身の Person Server と一致し、`sub` がエージェントの提示したトークン内の値と一致し、`presented_jti` がそのトークンの `jti` と一致することを確認する。
 6. `exp` が未来であることを確認する。
 7. リソーストークンを、エージェントが提示したトークンとともに `presented_token` として、エージェント自身の PS の認可トークンエンドポイントへ送る。
+
+## 7. Person Server {#person-server}
+
+Person Server は、プロトコルの他の当事者に対して本人を表す。本章では、エージェントが利用する順に、PS が提供する2つのトークンエンドポイント、トークン発行時に必要となる同意、本人との連絡やガバナンスに使うエンドポイント、トークン期限切れ時のエージェントの処理を定義する。
+
+すべての PS エンドポイントはメタデータで公開され（[PS メタデータ](#ps-metadata)）、エージェントトークンを使った HTTP 署名で呼び出し元を認証する（[HTTP Message Signatures プロファイル](#http-message-signatures-profile)）。いずれも同じ要件応答（[要件応答](#requirement-responses)）と遅延応答（[遅延応答](#deferred-responses)）を使う。
+
+| エンドポイント | メタデータのフィールド | 用途 |
+|---|---|---|
+| 本人トークン（[本人トークンエンドポイント](#person-token-endpoint)） | `person_token_endpoint`（必須） | 1つのリソースに本人を識別させる本人トークンを発行する |
+| 認可トークン（[PS トークンエンドポイント](#ps-token-endpoint)） | `auth_token_endpoint`（必須） | リソーストークンを受け取り、直接またはリソースの AS とのフェデレーションを通じて認可トークンを返す |
+| インタラクション（[インタラクションエンドポイント](#interaction-endpoint)） | `interaction_endpoint`（任意） | PS を介してエージェントが本人とやり取りする経路 |
+| 権限（[権限エンドポイント](#permission-endpoint)） | `permission_endpoint`（任意） | リモートリソースがガバナンスしない操作に対する権限 |
+| 監査（[監査エンドポイント](#audit-endpoint)） | `audit_endpoint`（任意） | 実行した操作の記録 |
+| ミッション（[ミッション](#missions)） | `mission_endpoint`（任意） | エージェントがミッションを提案、更新、完了する場所 |
+| ミッション制御（[ミッション管理](#mission-management)） | `mission_control_endpoint`（任意） | 所有エージェント以外の主体が使うコントロールプレーン。関連仕様で定義する |
+| 失効（[トークン失効](#token-revocation)） | `revocation_endpoint`（推奨） | Agent Provider がエージェントトークンを失効させ、リソースがこの PS の保持するリソーストークンを失効させる場所 |
+
+必須の2エンドポイントと `issuer`、`jwks_uri` が適合性の最低要件となる（[PS メタデータ](#ps-metadata)）。PS はメール、プッシュ通知、メッセージングなど、帯域外の承認、通知、失効警告に使う本人との直接経路を維持してもよい。PS はミッションが適用される場合、すべての要求をミッションに照らして評価し、必要に応じて同意を処理し、検証済みの範囲に限ったトークンを発行する。
+
+### Person Token エンドポイント {#person-token-endpoint}
+
+エージェントが PS から最初に必要とするものは、リソース向けの本人トークンである（[本人トークン](#person-tokens)）。すべての PS はメタデータに `person_token_endpoint` を公開し、そこから本人トークンを発行しなければならない。
+
+エージェントは HTTP 署名 [[RFC9421]] を使った署名付き POST を行い、`jwt` スキームの `Signature-Key` ヘッダーでエージェントトークンを提示しなければならない（[HTTP Message Signatures プロファイル](#http-message-signatures-profile)）。
+
+**要求パラメーター**
+
+- `resource`（必須）: 本人トークンの対象リソースの HTTPS URL。[サーバー識別子](#server-identifiers)の要件に適合し、発行トークンの `aud` となる。PS はこの要件に照らして検証しなければならない。
+- `mission_s256`（任意）: エージェントが実行中のミッション（[ミッション](#missions)）。PS は[ミッション状態エラー](#mission-status-errors)に従い、ミッションが存在してこのエージェントに属すること、さらに有効であることを確認しなければならない。指定された場合は発行トークンに含める。ミッション自体を運ぶ `upstream_token` と同時には送信しない。
+- `subagent_token`（任意）: 親エージェントがサブエージェントの代理で本人トークンを取得する場合に指定する、そのサブエージェントのエージェントトークン（[サブエージェント](#sub-agents)）。親が要求に署名するため、PS は[エージェントトークン検証](#agent-token-verification)の手順1を除いて検証する。その `parent_agent` が署名したエージェントを示すこと、`iss` が署名エージェントのものと一致すること、`cnf.jwk` が署名鍵ではないことを確認する（[サブエージェントのアイデンティティ](#sub-agent-identity)）。これは認可トークン要求の場合と同じである（[親による認可](#parent-mediated-authorization)）。発行するトークンの `cnf` はサブエージェントの鍵とする。
+- `upstream_token`（任意）: 呼び出し元エージェントが要求元に提示した本人トークンまたは認可トークン。リソースがエージェントとして動作し、下流リソース用の本人トークンを必要とする場合に指定する（[呼び出しチェーン](#call-chaining)）。PS は[上流トークン検証](#upstream-token-verification)に従って検証しなければならない。
+
+要求には、認可トークン要求の任意パラメーター（[PS トークンエンドポイント](#ps-token-endpoint)）も同じ定義で指定できる。`capabilities`、`login_hint`、`tenant`、`domain_hint`、`prompt`、`justification`、`platform`、`device` が該当する。PS がどの本人のためにエージェントが動作するか、本人への連絡が必要かを最初に判断するため、これらの情報はここで必要となる。`capabilities` はエージェントがインタラクションを進行できるかを PS に伝える。指定がなく、本人への連絡が必要な PS は `user_unreachable` を返す（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）。ミッション内で `capabilities` が省略された場合、PS は承認時に記録した能力を使う（[ミッション承認](#mission-approval)）。
