@@ -523,3 +523,93 @@ AAuth-Requirement: requirement=person-token
 このヘッダーにパラメーターはない。エージェントは PS からこのリソース向けの本人トークンを取得し（[本人トークンエンドポイント](#person-token-endpoint)）、エージェントトークンの代わりに `Signature-Key` ヘッダーで提示して再試行する（[本人トークンの利用](#person-token-usage)）。認可エンドポイントへの要求に本人トークンが含まれていない場合、リソースはこの応答を返さなければならない（[認可エンドポイント要求](#authorization-endpoint-request)）。リソースは、応答前に本人のアイデンティティを必要とする他の任意のエンドポイントでもこの応答を使ってよい。
 
 Person Server を持たないエージェントはこの要件を満たせないため、エラーとして示す（[要件値](#requirement-values)）。
+
+### 認可トークンの要求 {#requirement-auth-token}
+
+scope に対する同意またはポリシー判断が必要なリソースは、`401`、`requirement=auth-token`、およびリソーストークン JWT を含む `resource-token` パラメーターを返す（[リソーストークンの構造](#resource-token-structure)）。
+
+```http
+HTTP/1.1 401 Unauthorized
+AAuth-Requirement: requirement=auth-token; resource-token="eyJ..."
+```
+
+認可トークンが必要な場合、リソースは `requirement=auth-token` を使い、ヘッダーに `resource-token` パラメーターを含めなければならない。エージェントはリソーストークンを取り出して検証し（[リソースチャレンジの検証](#resource-challenge-verification)）、PS の認可トークンエンドポイントに提示して認可トークンを取得しなければならない（[PS トークンエンドポイント](#ps-token-endpoint)）。その後 `Signature-Key` で認可トークンを提示して再試行する（[認可トークンの利用](#auth-token-usage)）。
+
+リソースは要求上の本人トークンまたは認可トークンを検証した後に限り、リソーストークンを発行する（[リソーストークン](#resource-token)）。いずれも含まれていない要求には、代わりに `requirement=person-token` を返す。支払いも必要な場合、リソースは同じヘッダーとともに `402 Payment Required` を返してもよい（[要件応答](#requirement-responses)）。
+
+要求にすでに認可トークンが含まれていても、そのトークンが許可する以上の認可が必要な場合、リソースは新しいリソーストークンを伴う `requirement=auth-token` を返してもよい。エージェントはいつでもこの段階的な追加要求に対応できなければならない。
+
+#### 遅延配信 {#deferred-auth-token}
+
+リソースはエージェントに再試行させる代わりに、呼び出しを保留し、同じ要件を `202 Accepted` の遅延応答として返してもよい（[遅延応答](#deferred-responses)）。
+
+```http
+HTTP/1.1 202 Accepted
+Location: /pending/f7a3b9c
+Retry-After: 5
+Cache-Control: no-store
+AAuth-Requirement: requirement=auth-token; resource-token="eyJ..."
+
+{
+  "status": "pending"
+}
+```
+
+エージェントは `401` の場合と同じ方法で認可トークンを取得し、その後、署名付き `GET` 要求で保留 URL をポーリングする。認可トークンを取得したら、`Signature-Key` で提示する。有効な認可トークンを提示した最初のポーリングで、リソースは保留中の呼び出しを実行し、その呼び出しの応答を返す。応答が `Location` のない `202` である呼び出しは完了しており、その応答自体が結果となってポーリングを終了する（[保留中応答](#pending-response)）。
+
+完了すると保留レコードは消費済みとなる。リソースは呼び出し結果とともに、少なくとも認可トークンの `exp` までレコードを保持しなければならない。また、同じ認可トークンが保留 URL に再提示された場合は再実行せず、保存した結果を返さなければならない。応答が転送中に失われると、エージェントは「未実行」と「実行済みだが応答を喪失」を区別できないためである。レコードは認可トークンの `jti` をキーとする。エージェントが認可トークンを取得する前にリソーストークンが期限切れになった場合、リソースは後続のポーリング応答の `AAuth-Requirement` ヘッダーに新しいリソーストークンを含めてもよい。
+
+どちらの配信方法を使うかは呼び出しごとにリソースが選ぶ。`401` は状態を保持せず、どの転送方式でも使える。`202` は呼び出しを保留できるリソースに適している。エージェントは両方をサポートしなければならない。
+
+### 認可エンドポイント {#authorization-endpoint-request}
+
+リソースはメタデータに `authorization_endpoint` を公開してもよい（[リソースメタデータ](#resource-metadata)）。これによりエージェントは、リソースを呼び出してチャレンジを待つ代わりに、事前に scope に対するアクセスを要求できる。エージェントは `Signature-Key` ヘッダーで本人トークンを提示しなければならず（[本人トークン](#person-tokens)）、リソースはそのトークンを検証しなければならない（[本人トークンの検証](#person-token-verification)）。本人トークンがない要求には、[本人トークンの要求](#requirement-person-token)に従って応答する。
+
+**要求パラメーター**
+
+- `scope`（必須。ただし R3 の `r3_operations` [[AAuth.R3]] のように、関連仕様が代替の要求パラメーターを定義する場合を除く）: エージェントが要求する scope 値を空白区切りで並べた文字列（[scope](#scopes)）。
+- `account`（任意）: リソース独自のアカウント名前空間から選び、認可の対象となるリソース上のアカウントを識別する文字列（[アカウントの結び付け](#account-binding)）。
+
+```http
+POST /authorize HTTP/1.1
+Host: resource.example
+Content-Type: application/json
+Content-Digest: sha-256=:...digest...:
+Signature-Input: sig=("@method" "@authority" "@path" \
+    "signature-key" "content-digest" "content-type");created=1730217600
+Signature: sig=:...signature bytes...:
+Signature-Key: sig=jwt;jwt="eyJhbGc..."
+
+{
+  "scope": "data.read data.write"
+}
+```
+
+リソースは、認可を自ら処理するか、リソーストークンを発行するかのいずれかで応答する。
+
+#### リソーストークンを含まない応答
+
+リソースは認可を自ら処理する。ユーザーのインタラクションが必要な場合は、[リソース管理認可](#resource-managed-auth)と同じく、`requirement=interaction` を含む `202 Accepted` の遅延応答を返す。認可が完了した場合、または直ちに認可できる場合は `200 OK` を返し、`AAuth-Access` ヘッダーを含めてもよい（[AAuth-Access](#aauth-access)）。
+
+```http
+HTTP/1.1 200 OK
+AAuth-Access: wrapped-session-token-value
+Content-Type: application/json
+
+{
+  "status": "authorized",
+  "scope": "data.read data.write"
+}
+```
+
+#### リソーストークンを含む応答
+
+リソースはリソーストークンを返す（[リソーストークンの構造](#resource-token-structure)）。`aud` には自身の AS または本人トークンを発行した PS を設定する。本人トークンに `mission_s256` が含まれていた場合は、その値を引き継ぐ。
+
+```json
+{
+  "resource_token": "eyJhbGc..."
+}
+```
+
+エージェントはリソーストークンを自身の PS の認可トークンエンドポイントへ送る（[PS トークンエンドポイント](#ps-token-endpoint)）。
