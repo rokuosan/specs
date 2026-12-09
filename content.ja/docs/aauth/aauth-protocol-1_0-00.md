@@ -1957,3 +1957,64 @@ AAuth は RFC 9728 の `resource` フィールドではなく `issuer` を使い
 - `jwks_uri`（必須）：AS の JSON Web Key Set の URL。
 - `auth_token_endpoint`（必須）：PS がトークン要求を送る URL（[AS トークンエンドポイント](#as-token-endpoint)）。
 - `revocation_endpoint`（推奨）：PS がこの AS に提示した本人トークンを失効させる URL。また、リソースが `aud` にこの AS を指定するリソーストークンを失効させる URL（[トークンの失効](#token-revocation)）。
+
+### リソースメタデータ {#resource-metadata}
+
+`/.well-known/aauth-resource.json` で公開する。リソースはこの文書を公開してもよく（MAY）、エージェントが最初に訪れるページからその文書を案内することが望ましい（SHOULD、[リソースメタデータへのリンク](#resource-metadata-link)）。公開しないリソースでも、アイデンティティベースのアクセスを検証し、`401` または遅延 `202` 応答でリソーストークンを発行できる（[遅延認可トークン](#deferred-auth-token)）。また、`202` 応答でインタラクション要件を返せる（[インタラクション要求](#interaction-required)）。
+
+```json
+{
+  "issuer": "https://resource.example",
+  "jwks_uri": "https://resource.example/.well-known/jwks.json",
+  "access_mode": "auth-token",
+  "name": "Example Data Service",
+  "description": "**Example Data Service** は、文書を保管し提供します。",
+  "logo_uri": "https://resource.example/logo.png",
+  "logo_dark_uri": "https://resource.example/logo-dark.png",
+  "documentation_uri": "https://resource.example/docs",
+  "tos_uri": "https://resource.example/tos",
+  "policy_uri": "https://resource.example/privacy",
+  "authorization_endpoint": "https://resource.example/authorize",
+  "scope_descriptions": {
+    "data.read": "データと文書の読み取り",
+    "data.write": "データと文書の作成および更新",
+    "data.delete": "データと文書の完全な削除"
+  },
+  "additional_signature_components": ["content-type", "content-digest"]
+}
+```
+
+役割固有のフィールド:
+
+- `issuer`（必須）：リソースの HTTPS URL。リソーストークンの `iss` クレームに設定する。
+- `jwks_uri`（リソースがリソーストークンを発行する場合、または署名付き要求を送る場合は必須）：リソースの JSON Web Key Set の URL。エージェント署名を検証するだけで鍵を公開しないリソースは省略してもよい（MAY）。
+- `access_mode`（任意）：エージェントが初回要求を計画できるよう、リソースが期待する認証情報のフローを示す。この文書が定義する値は `agent-token`（エージェントトークンで署名）、`person-token`（本人トークンで署名）、`session-token`（リソースのインタラクションを完了し `AAuth-Access` でセッショントークンを取得）、`auth-token`（リソーストークンを使って PS から認可トークンを取得。ただし初回要求では本人トークンを提示しなければならない）の4つである。既定値は `agent-token`。拡張は追加の値を定義でき、AAuth Access Mode Value Registry に登録する（[AAuth Access Mode Value Registry](#aauth-access-mode-value-registry)）。R3（[@?AAuth.R3]）は `per-call` を定義する。認識しない値を受け取ったエージェントは、宣言がなかった場合と同じように動作する。この宣言は参考情報であり、リソースは実行時に任意の `AAuth-Requirement` を返してもよく（MAY、[要件応答](#requirement-responses)）、エンドポイントごとに異なるアクセスモードを適用してもよい（MAY）。エージェントは `access_mode` を使って、自身の構成では満たせないリソースを除外してもよい。たとえば PS を持たないエージェントは `auth-token` を要求するリソースを除外できる。
+- `authorization_endpoint`（任意）：エージェントが認可を要求する URL（[認可エンドポイント要求](#authorization-endpoint-request)）。省略した場合、リソースは `401` または遅延 `202` 応答でリソーストークンを発行し（[遅延認可トークン](#deferred-auth-token)）、`202` 応答でインタラクション要件を返す（[インタラクション要求](#interaction-required)）。
+- `scope_descriptions`（任意）：同意画面に表示するため、scope 値を Markdown 文字列に対応付けるオブジェクト（[scope](#scopes)）。
+- `signature_window`（任意）：`created` タイムスタンプの署名有効期間を秒単位で示す整数（[検証](#verification)）。既定値は60秒。時刻同期が不正確なエージェント向けに長くしても、短くしてもよい（MAY）。
+- `additional_signature_components`（任意）：このリソースへの要求に署名するエージェントが、基本コンポーネントに加えて `Signature-Input` の対象コンポーネントに含める HTTP メッセージコンポーネント識別子の配列（[@!RFC9421]、[署名対象コンポーネント](#covered-components)）。`content-digest` や `content-type` のように本文を記述するコンポーネントは、本文を持つ要求にだけ適用する。ポーリングの GET のように本文のない要求では対象に含めない（[GET によるポーリング](#polling-with-get)）。
+- `revocation_endpoint`（本人トークンを受け入れるリソースでは推奨）：このリソース向けの認可トークンまたは本人トークンの発行者が、そのトークンを失効させる URL（[トークンの失効](#token-revocation)）。エージェントトークンだけを受け入れるリソースは失効通知を受け取らないため、公開する必要はない。
+
+### リソースメタデータのリンク関係 {#resource-metadata-link}
+
+`aauth-resource` リンク関係（[@!RFC8288]）を使うと、HTTP 応答や HTML ページから、その応答やページが説明する内容を規定するリソースメタデータ文書を示せる。これにより、開発者ポータルや API ホストに到達したものの、末尾に `/.well-known/aauth-resource.json` を追加するリソース識別子がまだ分からないエージェントを支援する。
+
+サーバーは任意の応答に `Link` ヘッダーフィールドを含めてもよい（MAY）。
+
+```http
+Link: <https://api.example/.well-known/aauth-resource.json>;
+    rel="aauth-resource"
+```
+
+HTML 文書では、`head` 内の `link` 要素で同じ関係を示してもよい（MAY）。
+
+```html
+<link rel="aauth-resource"
+      href="https://api.example/.well-known/aauth-resource.json">
+```
+
+リンク先は、サーバー識別子（[サーバー識別子](#server-identifiers)）に `/.well-known/aauth-resource.json` を続けた URL でなければならない（MUST）。エージェントはそれ以外の形式のリンク先を取得してはならない（MUST NOT）。取得後は他のメタデータ文書と同じように検証し（[メタデータ文書](#metadata-documents)）、`issuer` が well-known 接尾辞を除いたリンク先と一致することを確認する。
+
+リソースは `documentation_uri` が示すページにこのリンク関係を含めることが望ましい（SHOULD）。1つの応答が複数のリソースを説明する場合、それぞれ独自のリソース識別子を持つ `aauth-resource` リンクを複数含めてもよい（MAY）。このリンク関係は、それを含む応答の要件を示すものではない。リソースエンドポイントの `401` 応答は、引き続き `AAuth-Requirement` で要件を返す。エージェントはこのリンクを要件応答の代わりとして扱ってはならない（MUST NOT）。
+
+検証者はこのリンク関係を使わない。トークンや署名を検証する当事者は、リンク先ではなく署名者の `iss` と `dwk` から鍵を発見する（[@!OpenID.SignatureKeys]、[リンク関係のセキュリティ](#link-relation-security)）。
