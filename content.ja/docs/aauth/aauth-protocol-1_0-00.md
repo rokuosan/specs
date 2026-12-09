@@ -823,3 +823,65 @@ Signature-Key: sig=jwt;
 受信者は、認可トークンが必要な場所で `aa-person+jwt` を拒否しなければならない。2種類を区別するのは `typ` のみである（[本人トークンは認可トークンではない](#person-token-not-authorization)）。
 
 `sub` は発行者内で一意であり、グローバルには一意ではない。リソースは `(iss, sub)` を識別子として扱わなければならず、その値を不透明なものとして扱わなければならない。また値が一致して見えても、ある発行者から受け取った `sub` を別の発行者の記録と照合してはならない。
+
+### Auth Token エンドポイント {#ps-token-endpoint}
+
+リソースがリソーストークンを発行したら、エージェントはそれをこのエンドポイントへ送る。PS は要求を評価し、必要ならユーザー同意を処理した上で、自ら認可トークンを発行するか、リソースの AS とフェデレーションする（[PS と AS のフェデレーション](#ps-as-federation)）。どちらの処理になるかはリソーストークンの `aud` で決まる。
+
+| モード | 主なパラメーター | 用途 |
+|---|---|---|
+| PS 認可 | `resource_token`（`aud` = PS） | PS がアイデンティティと同意を表明し、リソースが独自のポリシーを適用する（3者間） |
+| AS フェデレーション | `resource_token`（`aud` = AS） | PS がリソースの AS とフェデレーションし、AS がリソースポリシーを評価する（4者間） |
+| 呼び出しチェーン | `resource_token` + `upstream_token` | エージェントとして動作するリソース（[呼び出しチェーン](#call-chaining)） |
+
+#### Auth Token 要求
+
+エージェントは HTTP 署名 [[RFC9421]] を使って PS の `auth_token_endpoint` に署名付き POST を行い、`jwt` スキームの `Signature-Key` ヘッダーでエージェントトークンを提示しなければならない。
+
+**要求パラメーター**
+
+- `resource_token`（必須）: リソーストークン。
+- `presented_token`（必須）: `resource_token` を発行したリソースにエージェントが提示したトークン。リソーストークンの `presented_jti` がこのトークンの `jti` を示す（[リソーストークンの構造](#resource-token-structure)）。許可の最初のチャレンジでは本人トークン、追加認可または呼び出し単位のチャレンジでは認可トークンとなる。PS はリソーストークンに照らしてこれを検証し（[リソーストークンの検証](#resource-token-verification)）、4者間では AS にも渡す（[PS から AS へのトークン要求](#ps-to-as-token-request)）。発行する認可トークンの有効期限は、このトークンの `exp` に制限される（[認可トークンの構造](#auth-token-structure)）。
+- `upstream_token`（任意）: 呼び出し元エージェントが要求元に提示した本人トークンまたは認可トークン。呼び出しチェーンで使う（[呼び出しチェーン](#call-chaining)）。PS は[上流トークン検証](#upstream-token-verification)に従って検証しなければならない。
+- `subagent_token`（任意）: 親エージェントがサブエージェントの代理で認可を要求する場合に指定するサブエージェントのエージェントトークン（[サブエージェント](#sub-agents)）。署名エージェントである親は、このトークンの `parent_agent` によって示されなければならない。
+- `justification`（任意）: アクセスを要求する理由を示す Markdown 文字列。PS は同意取得時にユーザーへ提示すべきであり、エージェントが提示した内容であることを明示し（[同意時の提示](#consent-presentation)）、描画前にサニタイズしなければならない。PS はこれを記録してもよい。ユーザーが確認の質問を行う際の対象テキストでもある（[確認の対話](#clarification-chat)）。本文書では、値のセクション構成をまだ定義していない（[用語](#terminology)）。
+- `login_hint`（任意）: 認可対象者についてのヒント。[[OpenID.Core]] 第3.1.2.1節に従う。リソーストークンに `login_hint` が含まれる場合（[リソーストークンの構造](#resource-token-structure)）、エージェントは値を変更せず送る。
+- `tenant`（任意）: OpenID Connect Enterprise Extensions 1.0 [[OpenID.Enterprise]] に従うテナント識別子。
+- `domain_hint`（任意）: OpenID Connect Enterprise Extensions 1.0 [[OpenID.Enterprise]] に従うドメインヒント。
+- `prompt`（任意）: PS が再認証や同意のためにユーザーへプロンプトを表示するかを指定する、大文字小文字を区別する値の空白区切りリスト。[[OpenID.Core]] 第3.1.2.1節に従い、定義済みの値は `none`、`login`、`consent`、`select_account` である。
+- `platform`（任意）: エージェントが実行されるランタイムプラットフォームの識別子。[AAuth Platform Value Registry](#aauth-platform-value-registry)に登録された値でなければならない。適用されるセキュリティ対策ではなく、エージェントの実行場所を表す。同意画面や接続済みエージェントのダッシュボードに表示する。エージェントが表明する値である。
+- `device`（任意）: 接続済みエージェントのダッシュボードでユーザーが項目を区別できるように表示する、デバイスまたはブラウザーの短い可読文字列（例 `Chrome on macOS`、`Pixel 8 (App)`）。受信側は内容を解釈しない。UTF-8 の印字可能文字のみで構成し、64文字を超えてはならない。ユーザーが選択した範囲を超える個人識別情報をエージェントは含めてはならない。エージェントが表明する値である。
+- `capabilities`（任意）: この要求でエージェントが処理できる能力値（[AAuth Capability Value Registry](#aauth-capability-value-registry)）の配列。PS エンドポイントでは使用しない `AAuth-Capabilities` ヘッダーに対応する本文パラメーターである。ミッション内で省略された場合は、PS が承認時に記録した値を使う（[ミッション承認](#mission-approval)）。指定された場合は、この要求について値を更新する。
+
+**要求例**
+
+```http
+POST /token HTTP/1.1
+Host: ps.example
+Content-Type: application/json
+Prefer: wait=45
+Signature-Key: sig=jwt;jwt="eyJhbGc..."
+
+{
+  "resource_token": "eyJhbGc...",
+  "presented_token": "eyJhbGc...",
+  "justification": "空いている会議時間を探す"
+}
+```
+
+#### PS の応答
+
+PS は次のいずれかを返す。
+
+**直接許可の応答**（`200`）
+
+```json
+{
+  "auth_token": "eyJhbGc...",
+  "expires_in": 3600
+}
+```
+
+**ユーザーインタラクションが必要な場合**（`202`）は、`requirement=interaction` を含む遅延応答を返す（[インタラクションの要求](#interaction-required)）。形式は[リソース管理認可](#resource-managed-auth)と同じである。4者間モードでは、PS は AS からの確認要求をエージェントへ中継する場合もある（[AS トークンエンドポイント](#as-token-endpoint)）。
+
+ミッションが複数のリソースを必要とする場合など、エージェントは複数のトークン要求を同時に PS へ送ってもよい。それぞれに独自の保留 URL とライフサイクルがあり、PS は個別に処理しなければならない。同時に発生するユーザーインタラクションを同意プロンプトの一括処理や直列化で管理するかは、PS が選択する。
