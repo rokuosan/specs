@@ -490,3 +490,36 @@ Content-Type: application/json
 エージェントはユーザーをインタラクション URL へ案内し（[ユーザーインタラクション](#user-interaction)）、`Location` URL をポーリングする（[遅延応答](#deferred-responses)）。インタラクションが完了すると、リソースは `200 OK` を返す。後続の呼び出し用セッショントークンを含む `AAuth-Access` ヘッダーを付けてもよい（[AAuth-Access](#aauth-access)）。
 
 エージェントの鍵が既知である場合やそのドメインが信頼されている場合、リソースはインタラクションなしで、エージェントのアイデンティティだけに基づいて認可してもよい。
+
+### AAuth-Access 応答ヘッダー {#aauth-access}
+
+`AAuth-Access` 応答ヘッダーは、リソースからエージェントへ**セッショントークン**を渡す。トークンの内容はエージェントには分からない。リソースは自身の認可状態をこのトークンでラップする。その状態には既存の OAuth アクセストークンなどのクレデンシャルを含めてもよい。これはリソースが自身で消費するために発行する AAuth クレデンシャルである。エージェントは後続の要求で `Authorization` ヘッダーに含めて返す。
+
+```http
+GET /api/data HTTP/1.1
+Host: resource.example
+Authorization: AAuth wrapped-session-token-value
+Signature-Input: sig=("@method" "@authority" "@path" \
+    "authorization" "signature-key");created=1730217600
+Signature: sig=:...signature bytes...:
+Signature-Key: sig=jwt;jwt="eyJhbGc..."
+```
+
+エージェントは HTTP 署名の署名対象コンポーネントに `authorization` を含めなければならない。このトークンを単独の bearer token として使用可能にしてはならない。リソースは自身の状態をラップし、エージェントの有効な署名がなければトークン値を意味のないものにする。
+
+リソースは任意の応答で新しい `AAuth-Access` ヘッダーを返し、現在のセッショントークンを置き換えてもよい。新しい値を受け取ったエージェントは、後続の要求でその値を使わなければならない。これがトークンの更新方法であり、独立した更新フローはない。
+
+`AAuth-Access` の値と `Authorization: AAuth` で渡すクレデンシャルは `token68` である（[[RFC9110]] 第11.2節）。受信者は空の値、内部に空白または制御文字を含む値、複数のクレデンシャルを含む応答を拒否しなければならない。
+
+### 本人トークンの要求 {#requirement-person-token}
+
+エージェントが誰に代わって動作するかを知る必要があり、要求上で本人トークンを検証していないリソースは、`401` と `requirement=person-token` を返す。
+
+```http
+HTTP/1.1 401 Unauthorized
+AAuth-Requirement: requirement=person-token
+```
+
+このヘッダーにパラメーターはない。エージェントは PS からこのリソース向けの本人トークンを取得し（[本人トークンエンドポイント](#person-token-endpoint)）、エージェントトークンの代わりに `Signature-Key` ヘッダーで提示して再試行する（[本人トークンの利用](#person-token-usage)）。認可エンドポイントへの要求に本人トークンが含まれていない場合、リソースはこの応答を返さなければならない（[認可エンドポイント要求](#authorization-endpoint-request)）。リソースは、応答前に本人のアイデンティティを必要とする他の任意のエンドポイントでもこの応答を使ってよい。
+
+Person Server を持たないエージェントはこの要件を満たせないため、エラーとして示す（[要件値](#requirement-values)）。
