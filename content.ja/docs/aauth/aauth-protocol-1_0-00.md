@@ -428,3 +428,65 @@ Signature-Key: sig=jwt;
 1. `cnf.jwk` が HTTP リクエストの署名に使われた鍵と一致すること。
 2. `ps` が存在する場合、その値がサーバー識別子の要件を満たす有効な HTTPS URL であること。
 3. `parent_agent` が存在する場合、その値が親エージェントの有効なエージェント識別子であること。このクレームがあればサブエージェントのトークンである（[サブエージェント](#sub-agents)）。このトークンで署名されたリクエストでは、PS がさらに単一階層の規則を適用する（[サブエージェント](#sub-agents)）。
+
+## 6. リソースアクセス {#resource-tokens}
+
+エージェントは署名済みリクエストでリソースを呼び出す。リソースは要求を処理するか、先に必要なものを示す `AAuth-Requirement` ヘッダーを返す（[要件応答](#requirement-responses)）。本章では、エージェントに求める内容が段階的に増える順に、リソースが要求できる4つの要件を定義する。その後にセッショントークン、認可エンドポイント、リソーストークンを定義する。
+
+| 要件 | ステータス | リソースが必要とするもの | エージェントの対応 |
+|---|---|---|---|
+| `agent-token` | `401` | エージェントのアイデンティティ | エージェントトークンを提示（[エージェントトークンの要求](#requirement-agent-token)） |
+| `interaction` | `202` | リソース自身のページでの本人の操作 | 本人をページへ案内し、状態をポーリング（[リソース管理認可](#resource-managed-auth)） |
+| `person-token` | `401` | 本人のアイデンティティ | PS から本人トークンを取得（[本人トークンの要求](#requirement-person-token)） |
+| `auth-token` | `401` または `202` | scope に対する同意またはポリシー判断 | 付属のリソーストークンを PS に送る（[認可トークンの要求](#requirement-auth-token)） |
+
+最初の2つは Person Server を必要としない。リソースはエージェントのアイデンティティに基づいて判断するか、自身で同意を処理してセッショントークンを発行する（[AAuth-Access](#aauth-access)）。後の2つはエージェントの PS を必要とする。PS を持たないエージェントは本人トークンを取得できないため、利用できるのは `agent-token` と `interaction` のみである。
+
+リソースは、エージェントが PS を持つかどうかにかかわらず、任意の要求について認可を自ら処理してもよく、エンドポイントごとに異なる要件を適用してもよい。
+
+### エージェントトークンの要求 {#requirement-agent-token}
+
+エージェントのアイデンティティのみで判断するリソースは、AAuth エージェントトークンが提示されなかった要求、またはリソースが必要とするクレームを含まないトークンが提示された要求に対し、`401` と `requirement=agent-token` を返す。
+
+```http
+HTTP/1.1 401 Unauthorized
+AAuth-Requirement: requirement=agent-token
+```
+
+エージェントは `jwt` スキームを使い、`Signature-Key` ヘッダーでエージェントトークンを提示して再試行する（[鍵情報](#keying-material)）。
+
+`requirement` メンバーは次のパラメーターを1つ取る。
+
+- `agent-claims`（任意）: 文字列。1つ以上のクレーム名を空白区切りで指定する。リソースは、指定されたすべてのクレームを含むエージェントトークンを要求する。このパラメーターはクレーム値について規定しない。値の定義は各クレームの仕様に従う。特定の値だけを受け入れるリソースは、その条件をメタデータ内のクレーム名をメンバー名とする項目で示す（[リソースメタデータ](#resource-metadata)）。
+
+```http
+HTTP/1.1 401 Unauthorized
+AAuth-Requirement: requirement=agent-token;
+    agent-claims="https://claims.example/assurance"
+```
+
+指定クレームがない場合、同じエージェントトークンを再提示しても要件は満たされない。エージェントは Agent Provider からそのクレームを含むトークンを取得するか（[エージェントトークンの構造](#agent-token-structure)）、この要件をエラーとして示す。
+
+`requirement=agent-token` は特に AAuth エージェントトークン（`typ: aa-agent+jwt`）を要求する。`Accept-Signature-Scheme` チャレンジ [[OpenID.SignatureKeys]] は方式を指定し、その方式で伝達できる任意の鍵を受け入れる。そのため AAuth エージェントを要求するリソースは、代わりに `requirement=agent-token` を使う（[方式の拒否](#scheme-rejection)）。
+
+### リソース管理認可 {#resource-managed-auth}
+
+独自の同意、ログイン、または既存の OAuth フローを処理するリソースは、`202 Accepted` と `requirement=interaction` を返す。
+
+```http
+HTTP/1.1 202 Accepted
+Location: https://resource.example/pending/abc123
+Retry-After: 0
+Cache-Control: no-store
+AAuth-Requirement: requirement=interaction;
+    url="https://resource.example/interaction"; code="A1B2-C3D4"
+Content-Type: application/json
+
+{
+  "status": "pending"
+}
+```
+
+エージェントはユーザーをインタラクション URL へ案内し（[ユーザーインタラクション](#user-interaction)）、`Location` URL をポーリングする（[遅延応答](#deferred-responses)）。インタラクションが完了すると、リソースは `200 OK` を返す。後続の呼び出し用セッショントークンを含む `AAuth-Access` ヘッダーを付けてもよい（[AAuth-Access](#aauth-access)）。
+
+エージェントの鍵が既知である場合やそのドメインが信頼されている場合、リソースはインタラクションなしで、エージェントのアイデンティティだけに基づいて認可してもよい。
