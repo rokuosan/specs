@@ -755,3 +755,71 @@ PS はトークン発行前にユーザーのインタラクションを必要�
 本人トークンは、発行者がその本人を認識しており、このエージェントが本人に代わって動作することを表明する。Person Server がどのように本人のアイデンティティを確立したかは示さない。リソースは本人確認、法的アイデンティティ、または保証レベルの証拠として扱ってはならない。保証するのは継続性であり、同じ `(iss, sub)` はそのリソースにおいて時間を経ても同一の本人を表す（[継続性と本人確認の違い](#continuity-not-proofing)）。
 
 エージェントはエージェントトークンの代わりに `Signature-Key` ヘッダーで本人トークンを提示する（[鍵情報](#keying-material)）。リソースはリソーストークンを発行する前に本人トークンを検証しなければならず（[リソースアクセス](#resource-tokens)）、記録するアイデンティティとミッションはエージェントの申告ではなく PS の表明となる。
+
+#### 本人トークンの構造 {#person-token-structure}
+
+本人トークンは `typ: aa-person+jwt` の JWT である。ヘッダーと `iss`、`dwk`、`jti`、`iat`、`exp`、`cnf` クレームは[共通クレーム](#common-claims)に従い、次の値を設定する。
+
+- `iss`: PS の URL。
+- `dwk`: `aauth-person.json`。
+- `cnf`: `jwk` はエージェントの公開鍵。
+- `exp`: 本人トークンの有効期間は1時間を超えてはならない。また要求に `upstream_token` が含まれる場合はその有効期限を超えてはならず（[呼び出しチェーン](#call-chaining)）、`mission_s256` がある場合はミッションの `expires_at` も超えてはならない（[ミッション承認](#mission-approval)）。さらに `exp` は、要求に含まれるエージェントトークン（`Signature-Key` 内のものと、指定されていれば `subagent_token`）のうち最も早い `exp` より後であってはならない（[サブエージェント](#sub-agents)）。
+
+本人トークン固有の必須ペイロードクレーム:
+
+- `aud`: このトークンが本人を識別する対象リソースの URL。
+- `sub`: 分離ユーザー識別子。この `aud` に対して PS が発行する認可トークンの `sub` と同じ値である（[認可トークンの構造](#auth-token-structure)）。
+
+任意のペイロードクレーム:
+
+- `mission_s256`: 要求で指定されている場合、エージェントが実行するミッション（[ミッション](#missions)）。承認済みミッション JSON の SHA-256 ハッシュを、パディングなしの base64url でエンコードした値。
+- `tenant`: OpenID Connect Enterprise Extensions 1.0 [[OpenID.Enterprise]] に従うテナント識別子であり、本人が所属する組織を示す。リソースは何かを発行する前に組織ポリシーを適用できる（[本人トークンに基づく組織ポリシー](#person-token-org-policy)）。これは識別子の一部ではない（[分離識別子](#directed-identifiers)）。
+
+```json
+{
+  "typ": "aa-person+jwt",
+  "alg": "Ed25519",
+  "kid": "ps-key-1"
+}
+```
+
+```json
+{
+  "iss": "https://ps.example",
+  "dwk": "aauth-person.json",
+  "aud": "https://resource.example",
+  "sub": "8f14e45fceea167a5a36dedd4bea2543",
+  "cnf": { "jwk": { "kty": "OKP", "crv": "Ed25519",
+                    "x": "NzbLsXh8uDCcd...", "alg": "Ed25519" } },
+  "mission_s256": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+  "jti": "pt-3ab910",
+  "iat": 1730217600,
+  "exp": 1730221200
+}
+```
+
+本人トークンに `scope` または `account` を含めてはならない。
+
+#### 本人トークンの利用 {#person-token-usage}
+
+エージェントは `jwt` スキームを使い、エージェントトークンの代わりに `Signature-Key` ヘッダー [[OpenID.SignatureKeys]] で本人トークンを提示する。
+
+```http
+Signature-Key: sig=jwt;
+    jwt="eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiYWEtcGVyc29uK2p3dCJ9..."
+```
+
+本人トークンの `cnf.jwk` は要求署名に使う鍵と同じである。そのため HTTP Message Signature の検証はエージェントトークンの場合と同様に行う。リソースが認可トークンに基づいて要求を認可する場合、認可トークンが発行された後の要求ではエージェントはその認可トークンを提示する（[認可トークンの利用](#auth-token-usage)）。
+
+エージェントは本人トークンが期限切れになる前に、[更新マージン](#refresh-margin)の範囲内で更新する。またタスクの途中でトークンチェーンが期限切れにならないよう、その本人トークンに基づくリソーストークンと認可トークンも再取得する。更新はリソースの認可エンドポイントで新しい本人トークンを提示して行う（[認可エンドポイント要求](#authorization-endpoint-request)）。これによりトークンチェーン全体の有効期間も回復する。追加認可で発行されたリソーストークンは要求に含まれる認可トークンを指し、そのトークンに基づき発行された認可トークンは元のトークンの `exp` を引き継ぐ（[認可トークンの構造](#auth-token-structure)）。これは[再認可](#re-authorization)に関するエージェントトークンの指針と同様である。
+
+#### 本人トークンの検証 {#person-token-verification}
+
+`typ` が `aa-person+jwt`、`dwk` が `aauth-person.json` であることを確認し、[共通検証手順](#common-verification)に従って本人トークンを検証した上で、次を確認する。
+
+1. `aud` がリソース自身の識別子と一致すること。
+2. `cnf.jwk` は必須である。HTTP 要求の署名に使われた鍵と一致することを確認し、[認可トークン検証](#request-context-binding)と同じ構造検査を適用する。
+
+受信者は、認可トークンが必要な場所で `aa-person+jwt` を拒否しなければならない。2種類を区別するのは `typ` のみである（[本人トークンは認可トークンではない](#person-token-not-authorization)）。
+
+`sub` は発行者内で一意であり、グローバルには一意ではない。リソースは `(iss, sub)` を識別子として扱わなければならず、その値を不透明なものとして扱わなければならない。また値が一致して見えても、ある発行者から受け取った `sub` を別の発行者の記録と照合してはならない。
