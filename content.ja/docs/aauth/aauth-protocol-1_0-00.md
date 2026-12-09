@@ -1349,6 +1349,56 @@ PS は `s256` の計算に使った正確なバイト列を `update` として�
 
 `error` パラメーターを含むコールバックを受信した側は、保留中の要求を完了可能として扱ってはならず、呼び出し元にエラーを伝えなければならない。リソース開始インタラクション（[リソース開始インタラクション](#resource-initiated-interaction)）では、PS はコールバックエラーをポーリングエラーへ対応付ける（[ポーリングエラーコード](#polling-error-codes））。`access_denied` は `denied`、`user_abandoned` は `abandoned`、`interaction_expired` は `expired` に対応する。`server_error` と `temporarily_unavailable` は `server_error` に対応する。
 
+##### ミッション状態エラー {#mission-status-errors}
+
+この規則は、ミッションを受け付けるすべての PS エンドポイントに適用する。本人トークンエンドポイント、認可トークンエンドポイント（リソーストークンの `mission_s256` 経由）、インタラクション、権限、監査の各エンドポイント、およびミッション固有 URL が対象となる。
+
+PS は最初に、ミッションが存在することと、要求に署名したエージェントが所有者であることを確認しなければならない。親が代理する要求では、親が署名エージェントとなる（[親による認可](#parent-mediated-authorization)）。どちらかの確認に失敗した場合、PS は `mission_not_found` を返し、ミッションエンドポイントと同様に両ケースを区別できない応答にしなければならない。ステータス、エラー、本文、ヘッダー集合を同じにし、観測上同等の応答時間にする（[ミッションエンドポイントエラー](#mission-endpoint-errors)）。その後に限り、ミッションが有効か確認する。非所有者には `mission_not_found` を返し、`mission_terminated` は返さない。
+
+呼び出しチェーンでは所有者確認を省略する。ミッションは `upstream_token` に由来し（[呼び出しチェーン](#call-chaining)）、中継エージェントは独自の `mission_s256` を送らない。ただし PS はミッションが有効であることを確認しなければならない。
+
+ミッションが有効でない場合、PS は `mission_terminated` を返さなければならない。
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/problem+json
+
+{
+  "error": "mission_terminated",
+  "mission_status": "terminated",
+  "termination_reason": "expired"
+}
+```
+
+| エラー | ステータス | 意味 |
+|---|---:|---|
+| `mission_not_found` | 404 | ミッションが存在しないか、要求元エージェントが所有していない |
+| `mission_terminated` | 403 | ミッションは恒久的に終了している。`mission_status` は `terminated`。エージェントはこのミッションでの動作を停止しなければならない。 |
+
+`termination_reason` は任意であり、[ミッション管理](#mission-management)に定める理由を含む。理由の集合は拡張可能なため、理由ごとにエラーを分けず `mission_terminated` を使う。エージェントは動作をこのエラーに基づいて判断し、理由を文脈として扱う。`expired` なら新しいミッションを提案できるが、`revoked` ではそうしない。
+
+#### Access Server Federation {#access-server-federation}
+
+本章では認可トークンとその発行方式を定義する。認可トークンは認可フローの最終成果であり、Access Server、または3者間アクセスでは PS が発行する JWT で、エージェントに特定リソースへのアクセスを許可する。本章では AS トークンエンドポイント、PS と AS のフェデレーション、認可トークンの構造を扱う。
+
+##### AS トークンエンドポイント {#as-token-endpoint}
+
+AS はリソースポリシーを評価し、認可トークンを発行する。JSON の POST 要求を受け付ける。
+
+###### PS から AS へのトークン要求 {#ps-to-as-token-request}
+
+PS は AS の `auth_token_endpoint` に署名付き POST を送らなければならない。PS は HTTP 署名で認証する（[HTTP Message Signatures プロファイル](#http-message-signatures-profile)）。
+
+**要求パラメーター**
+
+- `resource_token`（必須）: リソースが発行したリソーストークン。
+- `agent_token`（必須）: エージェントのエージェントトークン。親がサブエージェントの認可を仲介する場合は、親（トップレベルエージェント）のトークン。
+- `presented_token`（必須）: リソーストークンの `presented_jti` が示すトークン。エージェントのトークン要求から引き継ぐ（[PS トークンエンドポイント](#ps-token-endpoint)）。本人トークンにはリソースが確認した `sub`、`tenant`、存在する場合は `mission_s256` が PS の署名で含まれる。認可トークンには発行サーバーの署名で同じ情報が含まれ、4者間の追加認可ではこの AS が署名している。AS が発行する認可トークンの有効期間は、このトークンの `exp` に制限される（[認可トークンの構造](#auth-token-structure)）。PS は期限切れトークンを提示してはならない。その場合はエージェントの要求を `expired_presented_token` で拒否し（[トークンエンドポイントエラー](#token-endpoint-error-codes)）、エージェントに新しい本人トークンとリソーストークンを取得させる。
+- `subagent_token`（任意）: PS が親を介したサブエージェント認可をフェデレーションするときに指定するサブエージェントのトークン（[サブエージェント](#sub-agents)）。指定された場合、AS は後述のとおり検証し、発行する認可トークンをサブエージェントの鍵に結び付ける。
+- `upstream_token`（任意）: エージェント要求の `upstream_token` を引き継ぐ（[呼び出しチェーン](#call-chaining)）。AS は[上流トークン検証](#upstream-token-verification)に従って検証しなければならない。この場合、`agent_token` は中継エージェントのトークンとなる。
+
+リソーストークンには本人のアイデンティティが `ps` と `sub` として含まれ（[リソーストークンの構造](#resource-token-structure)）、提示トークンにもその発行者の署名で同じアイデンティティが含まれる。そのため AS に独立したアイデンティティパラメーターは不要であり、`requirement=claims` はそれ以外のクレームを要求する場合に限る（[クレーム要件](#requirement-claims)）。
+
 #### ミッション完了 {#mission-completion}
 
 ミッションが完了したとエージェントが判断した場合、達成内容の要約を添えて完了を提案する。
