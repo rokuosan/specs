@@ -22,3 +22,4 @@ AAuth Working Group は、人や組織に代わって動作するエージェン
 - [AAuth Supervision 1.0]({{< relref "/docs/aauth/aauth-supervision-1_0-00" >}})
 - [AAuth Events 1.0]({{< relref "/docs/aauth/aauth-events-1_0-00" >}})
 - [AAuth R3 1.0]({{< relref "/docs/aauth/aauth-r3-1_0-00" >}})
+- [AAuth Budgets 1.0]({{< relref "/docs/aauth/aauth-budgets-1_0-00" >}})
