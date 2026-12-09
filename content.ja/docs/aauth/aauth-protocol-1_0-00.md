@@ -2188,3 +2188,37 @@ AAuth サーバーが `jwks_uri` で公開するすべての鍵には、`alg` �
 `iat` は有効性の検査には使わない。検証者は独自のポリシーに基づき、`iat` が自身の時計より先のトークンを拒否してもよい（MAY）。許容範囲は署名の有効期間（[検証](#verification)）とすることが望ましく（SHOULD）、既定値は60秒である。拒否する検証者は `clock_skew` を返す。要求パラメーターで渡されたトークンでは応答本文に返し（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）、`Signature-Key` ヘッダーのトークンでは `Signature-Error: error=clock_skew` として返す（[@!OpenID.SignatureKeys]）。検証者は独自のポリシーで `iat` を使ってトークンの経過時間を制限してもよい（MAY）。この文書ではその上限を定めない。`exp` と `iat` の差は、本人トークン（[本人トークンの構造](#person-token-structure)）または認可トークン（[認可トークンの構造](#auth-token-structure)）の有効期間上限である1時間を超えてはならない（MUST）。また、エージェントトークン（[エージェントトークン](#agent-tokens)）またはリソーストークン（[リソーストークンの構造](#resource-token-structure)）に推奨される有効期間を超えないことが望ましい（SHOULD）。
 
 各トークンの節では、その種類に固有の検査を追加する。`Signature-Key` ヘッダーで提示されたトークンがいずれかの手順に失敗した場合は署名失敗として扱い、[検証](#verification)に従って応答する。要求パラメーターとして渡されたトークンが失敗した場合は、そのパラメーター固有のエラーコードを返す（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）。
+
+## 要件応答 {#requirement-responses}
+
+サーバーは `AAuth-Requirement` 応答ヘッダーを使い、要求を処理する前にエージェントが満たすべき条件を伝える。このヘッダーは `401 Unauthorized`、`202 Accepted`、`402 Payment Required` とともに送ってもよい（MAY）。`401` は認可が必要であることを示す。`202` は要求が保留中で、追加の操作が必要であることを示す。`402` は認可と支払いの両方が必要であることを示す。支払い要件は x402（[@x402]）または Payment スキーム（[@?I-D.ryan-httpauth-payment]）で別途伝える。
+
+`AAuth-Requirement` と `WWW-Authenticate` は独立したヘッダーフィールドである。応答に両方を含めてもよく（MAY）、一方が他方を無効にすることはない。AAuth は独自の要件を `WWW-Authenticate` で伝えない。
+
+### AAuth-Requirement ヘッダーの構造
+
+`AAuth-Requirement` ヘッダーフィールドは Dictionary である（[@!RFC9651] 第3.2節）。次のメンバーを必ず含める（MUST）。
+
+- `requirement`：要件の種類を示す Token（[@!RFC9651] 第3.3.4節）。
+
+要件固有のデータは `requirement` メンバーのパラメーターとして伝える（例：`resource-token`、`url`、`code`）。受信者は認識しないパラメーターを無視しなければならない（MUST）。
+
+```http
+AAuth-Requirement: requirement=auth-token; resource-token="eyJ..."
+```
+
+### 要件の値 {#requirement-values}
+
+`requirement` の値は拡張可能である。この文書では次の値を定義する。
+
+| 値 | ステータスコード | 意味 | Resource | PS | AS |
+|---|---|---|:---:|:---:|:---:|
+| `agent-token` | `401` | AAuth エージェントトークンが必要（[エージェントトークンの要求](#requirement-agent-token)） | ✓ |  |  |
+| `person-token` | `401` | 本人トークンが必要（[本人トークンの要求](#requirement-person-token)） | ✓ |  |  |
+| `auth-token` | `401` または `202`（[遅延認可トークン](#deferred-auth-token)） | 認可トークンが必要（[認可トークンの要求](#requirement-auth-token)） | ✓ |  |  |
+| `interaction` | `202` | インタラクション URL でユーザー操作が必要（[インタラクション要求](#interaction-required)） | ✓ | ✓ | ✓ |
+| `approval` | `202` | 承認待ち。結果をポーリングする（[承認待ち](#approval-pending)） | ✓ | ✓ | ✓ |
+| `clarification` | `202` | 受信者への質問が提示された（[確認の対話](#requirement-clarification)） | ✓ | ✓ | ✓ |
+| `claims` | `202` | アイデンティティクレームが必要（[クレーム要求](#requirement-claims)） |  |  | ✓ |
+
+エージェントが `requirement` の値を認識しない場合、その応答を満たせるものとして扱ってはならず（MUST NOT）、未対応の要件をエラーとして呼び出し元に通知する。認識しない `requirement` を含む `202` 応答の場合、後続の応答に理解できる要件が含まれる可能性があるため、エージェントは `Location` URL のポーリングを続けてもよい（MAY）。
