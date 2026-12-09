@@ -4,6 +4,7 @@ title: "Documents"
 
 # Documents
 
-Browse available IETF specifications by category:
+Browse available specifications by category:
 
 - [Internet-Drafts]({{< relref "/docs/drafts" >}})
+- [OpenID Foundation AAuth specifications]({{< relref "/docs/aauth" >}})
