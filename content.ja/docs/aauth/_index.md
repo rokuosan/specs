@@ -14,3 +14,10 @@ AAuth Working Group は、人や組織に代わって動作するエージェン
 6. [AAuth Budgets 1.0](https://openid.net/specs/aauth-budgets-1_0-00.html) — 従量制リソースに対する支出上限。
 
 [AAuth Bootstrap Guidance](https://dickhardt.github.io/aauth-bootstrap/) は寄稿ドラフトであり、Working Group には採択されていないため、この採択済み仕様一覧には含めていません。
+
+## 日本語訳
+
+- [AAuth Protocol 1.0]({{< relref "/docs/aauth/aauth-protocol-1_0-00" >}})
+- [OpenID Signature Keys 1.0]({{< relref "/docs/aauth/signature-keys-1_0" >}})
+- [AAuth Supervision 1.0]({{< relref "/docs/aauth/aauth-supervision-1_0-00" >}})
+- [AAuth Events 1.0]({{< relref "/docs/aauth/aauth-events-1_0-00" >}})
