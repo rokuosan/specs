@@ -3003,3 +3003,71 @@ PS はリソースごとにペアワイズ仮名のユーザー識別子（`sub`
 - 参照：この文書の[エージェント識別子](#agent-identifiers)
 
 `aauth` URI スキームは `acct` スキーム（[@RFC7565]）の形式を踏襲する。`aauth` URI はエージェントインスタンスを識別し、`aauth:local@domain` の構文を持つ。`local` はエージェント固有の部分、`domain` はエージェントプロバイダーのドメイン名である。`aauth` URI は、エージェントトークンの `sub` と `parent_agent` クレーム、およびミッション blob の `agent` フィールドで使う。
+
+# OpenID Foundation のレジストリ {#oidf-registries}
+
+この仕様は OpenID Foundation が管理する次のレジストリを設ける。
+
+> **編集者注**：OpenID Foundation はこれらのレジストリを作成する必要がある。レジストリの場所と登録申請先は今後決定する。
+
+## AAuth Requirement Value Registry
+
+この仕様は AAuth Requirement Value Registry を設ける。レジストリの登録方針は Specification Required である（[@!RFC8126] 第4.6節）。指定専門家への指示は[指定専門家への指示](#designated-expert-instructions)を参照。
+
+| 値 | 参照 |
+|---|---|
+| `agent-token` | この文書 |
+| `person-token` | この文書 |
+| `interaction` | この文書 |
+| `approval` | この文書 |
+| `auth-token` | この文書 |
+| `clarification` | この文書 |
+| `claims` | この文書 |
+
+## AAuth Capability Value Registry
+
+この仕様は AAuth Capability Value Registry を設ける。レジストリの登録方針は Specification Required である（[@!RFC8126] 第4.6節）。指定専門家への指示は[指定専門家への指示](#designated-expert-instructions)を参照。
+
+| 値 | 参照 |
+|---|---|
+| `interaction` | この文書 |
+| `clarification` | この文書 |
+| `payment` | この文書 |
+
+## AAuth Platform Value Registry {#aauth-platform-value-registry}
+
+この仕様は AAuth Platform Value Registry を設ける。このレジストリの値は PS トークンエンドポイントへの要求の `platform` パラメーターに使う（[PS トークンエンドポイント](#ps-token-endpoint)）。登録方針は Specification Required である（[@!RFC8126] 第4.6節）。指定専門家への指示は[指定専門家への指示](#designated-expert-instructions)を参照。
+
+| 値 | 説明 | 参照 |
+|---|---|---|
+| `web` | ブラウザー上で動く Web アプリケーション | この文書 |
+| `mobile` | ネイティブのモバイルアプリケーション（iOS、Android） | この文書 |
+| `desktop` | ネイティブのデスクトップアプリケーション（macOS、Windows、Linux） | この文書 |
+| `workload` | ヘッドレスのサーバークラスのワークロード（バックエンドサービス、CI ランナー、スケジュール実行、エッジ関数） | この文書 |
+| `self-hosted` | ユーザーが管理するドメインで動く、ユーザー管理下の導入環境 | この文書 |
+
+## AAuth Access Mode Value Registry {#aauth-access-mode-value-registry}
+
+この仕様は AAuth Access Mode Value Registry を設ける。このレジストリの値はリソースメタデータの `access_mode` フィールドに使う（[リソースメタデータ](#resource-metadata)）。登録方針は Specification Required である（[@!RFC8126] 第4.6節）。指定専門家への指示は[指定専門家への指示](#designated-expert-instructions)を参照。
+
+| 値 | 説明 | 参照 |
+|---|---|---|
+| `agent-token` | エージェントのアイデンティティだけに基づいてリソースが認可する | この文書 |
+| `person-token` | 本人のアイデンティティだけに基づいてリソースが認可する | この文書 |
+| `session-token` | リソースが独自に認可を処理し、セッショントークンを発行する | この文書 |
+| `auth-token` | エージェントがリソーストークンを使い、PS から認可トークンを取得する | この文書 |
+
+## 指定専門家への指示 {#designated-expert-instructions}
+
+AAuth Requirement Value、AAuth Capability Value、AAuth Platform Value、AAuth Access Mode Value の各レジストリへの登録申請は、OpenID Foundation が指名する指定専門家が Specification Required 方針（[@!RFC8126] 第4.6節）に従って審査する。
+
+登録申請は OpenID Foundation に送り、同組織から指定専門家へ転送する。専門家は2週間以内に回答することが期待される。却下する場合は理由を説明し、可能であれば申請を受理可能にする修正案を示す。
+
+登録申請には、提案する値、その意味の簡単な説明、値を定義する仕様への参照を含める。指定専門家は次を確認することが望ましい。
+
+- 参照先の仕様が安定していて自由に入手でき、相互運用可能な独立実装が可能な程度に値の意味を詳しく説明している。
+- 提案する値がレジストリの既存値に沿う小文字の Token（小文字とハイフンのみ）であり、既存値と紛らわしくない。
+- 明確な理由なしに既存値と同じ意味を重複登録していない。
+- Requirement Value と Capability Value の各レジストリでは、値を宣言または受信した当事者に求められるプロトコル動作を仕様が定めており、値を理解しない当事者の動作も定義している。
+- Platform Value Registry では、値が同意画面やダッシュボードで本人に表示する意味のある固有の実行環境を表し、説明が値のセキュリティ特性を過大に主張していない。
+- Access Mode Value Registry では、値がエージェントの実行できる認証情報フローを示す。仕様はエージェントが何を提示し、どう取得するかを定め、値を理解しないエージェントが実行時の `AAuth-Requirement` にフォールバックできる。
