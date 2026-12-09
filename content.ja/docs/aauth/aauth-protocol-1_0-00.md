@@ -421,7 +421,7 @@ Signature-Key: sig=jwt;
     jwt="eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiYWEtYWdlbnQrand0Iiwia2lkIjoiYXAta2V5LTEifQ..."
 ```
 
-#### エージェントトークンの検証
+#### エージェントトークンの検証 {#agent-token-verification}
 
 `typ` が `aa-agent+jwt`、`dwk` が `aauth-agent.json` であることを確認し、[共通検証手順](#common-verification)に従ってエージェントトークンを検証した上で、次を確認する。
 
@@ -636,7 +636,7 @@ Content-Type: application/json
 - リソースが独自の Access Server を持つ場合（4者間）は `aud` に AS の URL を設定する。
 - 持たない場合（3者間）は `aud` に、検証した本人トークンの `iss` を設定する。
 
-#### リソーストークンの構造
+#### リソーストークンの構造 {#resource-token-structure}
 
 リソーストークンは `typ: aa-resource+jwt` の JWT である。ヘッダーと `iss`、`dwk`、`jti`、`iat`、`exp` クレームは[共通クレーム](#common-claims)に従う。`iss` はリソース URL、`dwk` は `aauth-resource.json` である。リソーストークンには `cnf` を含めず、`agent_jkt` でエージェントの鍵に結び付ける。
 
@@ -661,7 +661,7 @@ Content-Type: application/json
 
 リソーストークンの有効期間は5分を超えないようにすべきである。リソーストークンの有効期間は、指定されたミッションから独立している。PS はトークンに基づいて処理するときにミッションが有効か検証する。引き換える前にリソーストークンが期限切れになった場合、エージェントはリソースから新しいトークンを取得し、新しいトークン要求を送らなければならない。PS は同じリソースと scope に対してユーザーに再度確認しなくてよいよう、ミッション内の過去の同意判断を記憶しておくべきである。AS にリソーストークンのリプレイ検出は要求されない。
 
-#### リソーストークンの検証
+#### リソーストークンの検証 {#resource-token-verification}
 
 `typ` が `aa-resource+jwt`、`dwk` が `aauth-resource.json` であることを確認し、[共通検証手順](#common-verification)に従ってリソーストークンを検証した上で、次の確認を行う。
 
@@ -1617,7 +1617,7 @@ AS はこの順序に従う必要はない。判断ロジックはリソース�
 
 #### 認可トークン {#auth-tokens}
 
-##### 認可トークンの構造
+##### 認可トークンの構造 {#auth-token-structure}
 
 認可トークンは `typ: aa-auth+jwt` の JWT である。ヘッダーと `iss`、`dwk`、`jti`、`iat`、`exp`、`cnf` クレームは[共通クレーム](#common-claims)に従い、次の値を設定する。
 
@@ -1746,7 +1746,7 @@ PS または AS が下流アクセスのためにユーザーとのインタラ�
 
 エージェントプラットフォームでは、オーケストレーターである親エージェントの配下に、短時間だけ動作するワーカーやツール固有の補助エージェントを起動することが増えている。AAuth では、親を示す `parent_agent` クレームをエージェントトークンに含むエージェントとしてサブエージェントを表す。ユーザーは親エージェントに同意し、起動のたびに同意を求めなくても、サブエージェントはその同意の範囲で動作できる。監査と失効のため、サブエージェントは個別に識別される。
 
-### サブエージェントのアイデンティティ
+### サブエージェントのアイデンティティ {#sub-agent-identity}
 
 サブエージェントは、独自の `aauth:local@domain` 識別子と署名鍵を持つ。トップレベルのエージェントと同じ方式で、親のエージェントプロバイダーが発行する。サブエージェントのエージェントトークンの `iss` は親の `iss` と一致しなければならない（MUST）。PS は、署名したエージェントのトークンと `iss` が異なる `subagent_token` を `invalid_subagent_token` で拒否しなければならない（MUST）。サブエージェントは次の2点で区別される。
 
@@ -1803,7 +1803,7 @@ PS または AS が下流アクセスのためにユーザーとのインタラ�
 
 ## 識別子 {#identifiers-and-discovery}
 
-### サーバー識別子
+### サーバー識別子 {#server-identifiers}
 
 エージェントプロバイダー、リソース、Access Server、Person Server を識別するメタデータ文書の `issuer` 値は、次の要件を満たさなければならない（MUST）。
 
@@ -2018,3 +2018,42 @@ HTML 文書では、`head` 内の `link` 要素で同じ関係を示してもよ
 リソースは `documentation_uri` が示すページにこのリンク関係を含めることが望ましい（SHOULD）。1つの応答が複数のリソースを説明する場合、それぞれ独自のリソース識別子を持つ `aauth-resource` リンクを複数含めてもよい（MAY）。このリンク関係は、それを含む応答の要件を示すものではない。リソースエンドポイントの `401` 応答は、引き続き `AAuth-Requirement` で要件を返す。エージェントはこのリンクを要件応答の代わりとして扱ってはならない（MUST NOT）。
 
 検証者はこのリンク関係を使わない。トークンや署名を検証する当事者は、リンク先ではなく署名者の `iss` と `dwk` から鍵を発見する（[@!OpenID.SignatureKeys]、[リンク関係のセキュリティ](#link-relation-security)）。
+
+
+## HTTP Message Signatures プロファイル {#http-message-signatures-profile}
+
+この節では AAuth における HTTP Message Signatures（[@!RFC9421]）の使い方を定める。エージェントが署名するときの要件と、サーバーが検証するときの要件を分けて示す。
+
+### 署名アルゴリズム {#signature-algorithms}
+
+すべての当事者は `Ed25519` をサポートしなければならず（MUST）、`ES256` もサポートすることが望ましい（SHOULD）。アルゴリズム識別子には IANA の「JSON Web Signature and Encryption Algorithms」レジストリの値を使い（[@!IANA.JOSE.Algorithms]）、JWK の `alg` メンバーに設定する（[@!RFC7517]）。
+
+AAuth が伝達または参照するすべての鍵には、OpenID Signature Keys 仕様のアルゴリズム決定規則が適用される（[@!OpenID.SignatureKeys]）。特に次の要件がある。
+
+- `alg` メンバーが存在し、その署名操作を曲線とハッシュも含めて完全に定める識別子でなければならない（MUST）。検証者は `alg` がない鍵を拒否しなければならない（MUST）。
+- 多相的な `EdDSA` 識別子を使ってはならない（MUST NOT）。[RFC9864] が完全指定の代替識別子として登録した `Ed25519` または `Ed448` を使う。
+- `none`、JOSE Implementation Requirement が `Prohibited` のアルゴリズム、対称鍵アルゴリズム（`oct` 鍵種別、および `HS256`、`HS384`、`HS512` 識別子）を使ってはならない（MUST NOT）。
+- 検証者は、`kty` または存在する場合の `crv` が `alg` と矛盾する鍵を拒否しなければならない（MUST）。
+
+プラットフォームの鍵が P-256 の ECDSA である場合、たとえばセキュアエンクレーブが Ed25519 を提供しないハードウェア保護鍵では、`ES256` を使うことが推奨される（RECOMMENDED）。[@!RFC9964] が登録した ML-DSA 識別子は完全指定されているため、そのまま `alg` 値として使う。
+
+### 鍵素材 {#keying-material}
+
+署名鍵は `Signature-Key` ヘッダーで伝達する（[@!OpenID.SignatureKeys]）。エージェントは `jwt` スキームを使い、公開鍵を `cnf` に含むトークンを提示しなければならない（MUST）。AAuth のリソース、PS、AS への要求では、エージェントは `jwks_uri` スキームや `hwk` スキームを使ってはならない（MUST NOT）。提示するトークンは受信者が知る必要のある情報によって異なる。3種類のトークンはすべて `cnf` に同じ鍵を含むため、署名の検証方法は共通である。
+
+| トークン | 提示先 | 表明する内容 |
+|---|---|---|
+| エージェントトークン（[エージェントトークン](#agent-tokens)） | 常に PS と AP。エージェントのアイデンティティやリソース管理のアクセスを扱う場合はリソース | エージェントが誰か |
+| 本人トークン（[本人トークン](#person-tokens)） | 認可エンドポイント、または本人のアイデンティティを要求するリソース | 本人が誰か |
+| 認可トークン（[認可トークン](#auth-tokens)） | エージェントの認可後のリソース | 何が認可されたか |
+
+PS、AS、AP、リソースがこの文書で定める要求（PS から AS へのトークン要求（[PS から AS へのトークン要求](#ps-to-as-token-request)）、失効要求（[トークンの失効](#token-revocation)）、または自身が返した保留中 URL への要求）を送る場合、`jwks_uri` スキームを使わなければならない（MUST）。付随仕様は、その仕様で定める要求のスキームを定義してもよい（MAY）。AAuth Events は `self-jwt` を定義している（[@?AAuth.Events]）。`id` パラメーターには、メタデータで公開したサーバーの `issuer` を設定しなければならず（MUST、[メタデータ文書](#metadata-documents)）、`dwk` にはメタデータ文書の well-known 名（`aauth-person.json`、`aauth-access.json`、`aauth-agent.json`、`aauth-resource.json` のいずれか）を設定しなければならない（MUST）。
+
+```http
+Signature-Key: sig=jwks_uri;id="https://ps.example";
+    dwk="aauth-person.json";kid="key-1"
+```
+
+受信者は `id` から呼び出し元のアイデンティティを解決する。その値は当該サーバーが発行するすべてのトークンの `iss` である。下流リソースへアクセスするためにエージェントとして動作するリソース（[マルチホップのリソースアクセス](#multi-hop)）は、エージェントとして署名する。つまり、自身のエージェントトークンを `jwt` スキームで提示する。
+
+AAuth は `hwk` スキームを使わない。エージェントトークンが AAuth の最小限の認証情報である。`jkt-jwt` スキームは、エージェントプロバイダーの鍵更新手順だけで使う（[@?I-D.hardt-aauth-bootstrap]）。
