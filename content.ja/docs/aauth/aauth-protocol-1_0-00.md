@@ -1459,3 +1459,76 @@ PS は `denied` を直ちに返すか、遅延応答後のポーリングで返�
 この区別は、`mission_s256` が認可トークンを通じてリソースへ渡るため重要である。この規則がなければ、エージェントを運用するリソース管理者は、観測したミッション参照を POST して有効状態を知ることができる。認可された読み取りを行うコントロールプレーンではなく、サイドチャネルからミッション状態を得てしまう。
 
 終了したミッションは意図的に区別可能である。所有エージェントはミッションの存在をすでに知っており、新しいミッションを提案するか判断するために `termination_reason` が必要となる。PS は失敗を繰り返す要求にレート制限を設け、セキュリティログに記録すべきである。また不正利用の追跡に必要な期間を超えて、失敗要求の生のミッション参照を保持すべきではない。
+
+#### AS 応答
+
+PS は AS トークンエンドポイントを呼び出し、標準の遅延応答ループに従う（[遅延応答](#deferred-responses)）。`202` と `402` を処理し、認可トークンを含む `200` または終端エラーを受け取るまで続ける。
+
+**直接許可の応答**（`200`）
+
+```json
+{
+  "auth_token": "eyJhbGc...",
+  "expires_in": 3600
+}
+```
+
+AS は認可トークンを発行する前に必要な情報を示す `AAuth-Requirement` ヘッダーとともに `202 Accepted` を返してもよい。
+
+- **`requirement=claims`**（[クレーム要求](#requirement-claims））: AS はアイデンティティクレームを必要とする。本文に `required_claims` を含める。PS は `Location` URL に POST して要求されたクレームを提供しなければならない。AS はリソーストークンを処理するまで必要なクレームを特定できない。
+- **`requirement=clarification`**（[確認要求](#requirement-clarification））: AS は質問への回答を必要とする。PS は誰が答えるかを判断する。ミッションのコンテキストに回答があれば PS 自身が答え、そうでなければユーザーまたはエージェントに確認する。PS は `202` 応答で確認要求をエージェントへ中継してもよい。
+- **`requirement=interaction`**（[要件応答](#requirement-responses））: AS はユーザーの操作を要求する。たとえばユーザーが AS で認証し、自身の PS を結び付ける場合や、リソース所有者がアクセスを承認する場合である。PS はユーザーを AS のインタラクション URL に案内するか、インタラクション要件をエージェントへ返す。
+- **`requirement=approval`**（[要件応答](#requirement-responses））: AS はユーザーの案内を必要とせず承認を取得中である。
+
+**支払いが必要な場合**（`402`）
+
+認可トークンを発行する前に請求関係が必要な場合、AS は `402 Payment Required` を返してもよい。`402` 応答には x402 [[x402]] や Payment scheme [[I-D.ryan-httpauth-payment]] など、適用する支払いプロトコルに従った支払い情報を含める。支払い精算後に PS がポーリングする `Location` ヘッダーを必ず含めなければならない。
+
+```http
+HTTP/1.1 402 Payment Required
+Location: https://as.resource.example/token/pending/xyz
+WWW-Authenticate: Payment id="x7Tg2pLq", method="stripe",
+    request="eyJhbW91bnQiOiIxMDAw..."
+```
+
+PS は指定されたプロトコルに従って支払いを精算し、`Location` URL をポーリングする。支払いが確認されると AS はトークン要求の処理を続ける。認可トークンを含む `200` のほか、クレーム、インタラクション、承認を要求する追加の `202` が返る場合もある。
+
+PS は AS ごとに請求関係をキャッシュする。同じ PS から同じ AS への以降のトークン要求では支払い手順を省略する。この仕様は、支払いプロトコル、精算方式、請求条件を定義しない。
+
+#### 認可トークンの受け渡し {#auth-token-delivery}
+
+AS が `200` 応答で認可トークンを発行した場合、PS はエージェントへ返す前に検証しなければならない。
+
+1. AS の JWKS を使って認可トークン JWT の署名を検証する（[JWKS ディスカバリー](#jwks-discovery)）。
+2. `iss` がトークン要求を送った AS と一致することを確認する。
+3. `aud` がリソーストークンの `iss` で識別されるリソースと一致することを確認する。
+4. `cnf.jwk` がエージェントの署名鍵と一致することを確認する。親がサブエージェント認可を仲介した場合は（[サブエージェント](#sub-agents)）、`subagent_token` の `cnf.jwk` と照合する。
+5. `sub` が、この本人に対してこのリソース向けに PS が発行する分離識別子と一致することを確認する。
+6. `scope` が要求内容に沿い、リソーストークンの scope より広くないことを確認する。
+7. `exp` が PS の提示した `presented_token` の `exp` を超えないことを確認する（[PS から AS へのトークン要求](#ps-to-as-token-request)）。
+
+検証後、PS は認可トークンをエージェントに返す。エージェントは `Signature-Key` ヘッダーでリソースに提示する（[認可トークンの利用](#auth-token-usage)）。リソースは AS の JWKS に照らして認可トークンを検証する（[認可トークンの検証](#auth-token-verification)）。
+
+AS が `denied` など形式の正しい終端エラーを返した場合、PS はそのエラーを中継する。エージェントへの応答には、PS 自身の problem+json 本文に AS の `error` 値とステータスを含める（[エラー応答形式](#error-response-format)）。これにより AS による拒否とフェデレーション障害を区別できる。AS に到達できない、タイムアウトする、形式不正な応答を返す、または上記の検証に失敗する認可トークンを返すなど、PS が検証可能な認可トークンを取得できない場合は `as_unreachable` を返す（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）。トークン要求が遅延されている場合、どちらの結果もエージェントの保留要求に対して返る。
+
+エージェントは信頼する PS から認可トークンを受け取るため、署名検証は厳密には必須ではない。ただしエラーを早期に検出するため、署名を検証すべきである。トークンに結び付けられたエージェントは `aud` と `cnf` が自身の値と一致することを検証しなければならない。親が代理して認可を得た場合、トークンを受け取ったサブエージェントが検証する。
+
+#### クレーム要求 {#requirement-claims}
+
+要求処理にアイデンティティクレームが必要なサーバーは、`202 Accepted` と `requirement=claims` を使わなければならない。応答本文には要求するクレーム名の配列を含む `required_claims` フィールドを必ず含める。
+
+```http
+HTTP/1.1 202 Accepted
+Location: https://as.resource.example/token/pending/xyz
+Retry-After: 0
+Cache-Control: no-store
+AAuth-Requirement: requirement=claims
+Content-Type: application/json
+
+{
+  "status": "pending",
+  "required_claims": ["email", "tenant"]
+}
+```
+
+受信者は `Location` URL への POST で要求されたクレームを提供しなければならない。提示トークンによって本人はすでに識別されている（[PS から AS へのトークン要求](#ps-to-as-token-request)）。すべての本人トークンと認可トークンには `sub` が含まれ、これは要求するクレームではない。AS は `sub` を要求してはならず、PS は応答に含めてはならない。受信者は POST に HTTP 署名を付けなければならない（[HTTP Message Signatures プロファイル](#http-message-signatures-profile)）。受信者が認識しないクレームは無視すべきである。この要件は、トークン発行中に AS が PS へアイデンティティクレームを要求するために使う。
