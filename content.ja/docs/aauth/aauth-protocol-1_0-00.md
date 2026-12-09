@@ -981,6 +981,87 @@ Signature-Key: sig=jwt;jwt="eyJhbGc..."
 
 PS は確認ラウンド数に上限を設けなければならない。上限は5回が推奨される。確認への応答は信頼できない入力であり、表示前にサニタイズしなければならない（[信頼できない入力](#untrusted-input)）。
 
+#### インタラクションエンドポイント {#interaction-endpoint}
+
+インタラクションエンドポイントを使うと、エージェントは PS を介してユーザーに連絡できる。PS はアクティブなセッションや登録済みアプリなど、エージェントよりもユーザーに届きやすい経路を持つことがある。エージェントはリソースからのインタラクション要求（[インタラクション中継](#interaction-relay））や支払い承認を中継し、ユーザーに質問するためにこのエンドポイントを使う。ミッションの完了提案には使わない。それは `mission_endpoint` で行う（[ミッション完了](#mission-completion)）。このエンドポイントはミッションの有無にかかわらず使ってもよい。
+
+##### インタラクション要求
+
+エージェントは HTTP 署名 [[RFC9421]] を使って PS の `interaction_endpoint` に署名付き POST を行い、`Signature-Key` ヘッダーでエージェントトークンを提示しなければならない（[HTTP Message Signatures プロファイル](#http-message-signatures-profile)）。
+
+**要求パラメーター**
+
+- `type`（必須）: `interaction`、`payment`、`question` のいずれか。
+- `description`（任意）: ユーザーに背景を伝える Markdown 文字列。
+- `url`（任意）: ユーザーに中継するインタラクション URL（`interaction` と `payment` の種別）。
+- `code`（任意）: URL に関連付けられたインタラクションコード。
+- `max_wait`（任意）: PS が中継の遅延応答を解決するまで保持する最大秒数。PS はこの時間内に解決することが推奨される（`interaction` と `payment` の種別）。インタラクション URL がリソースでホストされている場合、ユーザーが操作を開始した時点またはこの時間が経過した時点の、いずれか早い方で PS は解決する（[インタラクション応答のポーリング権限](#interaction-response-poll-authority)）。`max_wait` がなければ、ユーザーが操作を開始した時点、またはそれ以上処理を進められなくなった時点で解決する。
+- `question`（任意）: `question` 種別でユーザーに尋ねる Markdown 文字列。
+- `mission_s256`（任意）: この要求が属するミッション。
+
+```http
+POST /interaction HTTP/1.1
+Host: ps.example
+Content-Type: application/json
+Signature-Key: sig=jwt;jwt="eyJhbGc..."
+
+{
+  "type": "interaction",
+  "description": "予約サービスが支払いの確認を求めています",
+  "url": "https://booking.example/confirm",
+  "code": "X7K2-M9P4",
+  "mission_s256": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+}
+```
+
+##### インタラクション応答 {#interaction-response-poll-authority}
+
+`interaction` と `payment` の種別では、PS はインタラクションをユーザーへ中継し、遅延応答を返す（[遅延応答](#deferred-responses)）。
+
+インタラクション URL が**PS 自身**でホストされている場合、PS の遅延応答が完了状態の正式な情報源となる。エージェントはユーザーが操作を完了するまでその URL をポーリングする。
+
+インタラクション URL が**リソース**でホストされている場合、ユーザーはリソース上で操作を完了し、エージェントはリソースの元の `Location` と PS 中継の `Location` の2つの保留 URL を持つ。正式な情報源はリソースの保留 URL である。PS の中継応答が示すのは、ユーザーまで中継が到達したことだけである。ユーザーが操作を開始すると `status: "interacting"` を返し、PS ができる処理をすべて終えると終端応答を返す。エージェントはインタラクション完了の判定にリソースの保留 URL を使わなければならず、PS の中継が解決した後もリソースの URL をポーリングし続ける。
+
+PS に中継可能な経路がない場合は `interaction_unavailable` を返し（[インタラクションエンドポイントエラー](#interaction-endpoint-errors)）、エージェントは自身でユーザーを案内する（[インタラクション中継](#interaction-relay)）。PS がユーザーへ連絡できず、エージェントが `interaction` capability を宣言していない場合は、終端エラー `user_unreachable` を返す（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）。
+
+`question` 種別の場合、PS は質問をユーザーに届け、回答を返す。
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "answer": "返金可能な選択肢で進めてください。"
+}
+```
+
+`mission_s256` がある場合、PS は中継前に[ミッション状態エラー](#mission-status-errors)に従って検証する。PS はすべてのインタラクション要求と応答を記録することが推奨される。ミッション内ではミッションログに記録する。
+
+##### インタラクションエンドポイントエラー {#interaction-endpoint-errors}
+
+エラーには[エラー応答形式](#error-response-format)を使う。
+
+| エラー | ステータス | 意味 |
+|---|---:|---|
+| `interaction_unavailable` | 424 | PS にユーザーへ `interaction` または `payment` を中継する経路がない。終端エラーではない。エージェントがユーザーを `url` と `code` へ直接案内する（[インタラクション中継](#interaction-relay)）。終端エラー `user_unreachable` とは異なる（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）。 |
+| `mission_not_found` | 404 | `mission_s256` が示すミッションが存在しないか、要求元エージェントが所有していない（[ミッション状態エラー](#mission-status-errors)）。 |
+| `mission_terminated` | 403 | ミッションがすでに有効ではない（[ミッション状態エラー](#mission-status-errors)）。 |
+
+#### 権限エンドポイント {#permission-endpoint}
+
+権限エンドポイントでは、リモートリソースがガバナンスしない操作の前にエージェントが PS へ許可を求める。ツールの呼び出し、ファイルへの書き込み、ユーザーに代わって送信するメッセージなどが該当する。AAuth をサポートするリソースがまだなくても、本人がエージェントをガバナンスできる。このエンドポイントはミッションの有無にかかわらず使ってもよい。ミッションが有効で、承認に `approved_tools` として事前承認済みツールが含まれる場合（[ミッション承認](#mission-approval)）、エージェントはその範囲外の操作に限って権限エンドポイントを呼び出す。
+
+##### 権限要求
+
+エージェントは HTTP 署名 [[RFC9421]] を使って PS の `permission_endpoint` に署名付き POST を行い、`Signature-Key` ヘッダーでエージェントトークンを提示しなければならない。
+
+**要求パラメーター**
+
+- `action`（必須）: エージェントが実行しようとする操作を識別する文字列（例: ツール名）。
+- `description`（任意）: 操作内容とその理由を記述する Markdown 文字列。
+- `parameters`（任意）: 操作に渡す予定のパラメーターを含む JSON オブジェクト。
+- `mission_s256`（任意）: この要求が属するミッション。指定時、PS はミッションとログに照らして要求を評価する。
+
 #### リソース開始インタラクション {#resource-initiated-interaction}
 
 リソーストークンに `interaction` クレームが含まれる場合（[リソーストークンの構造](#resource-token-structure）、PS が認可トークンを発行する前に、リソース独自のユーザー向けフローが必要となる。通常は第三者サービスでの OAuth 認可などである。PS は自身の同意を求める前にリソースのインタラクションを完了する。ユーザーがリソース側で拒否した場合、PS の同意取得を続けても意味がない。
