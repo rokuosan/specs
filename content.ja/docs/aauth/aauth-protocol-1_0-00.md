@@ -2160,3 +2160,31 @@ AAuth サーバーが `jwks_uri` で公開するすべての鍵には、`alg` �
 エージェントトークン（[エージェントトークン](#agent-tokens)）、本人トークン（[本人トークン](#person-tokens)）、リソーストークン（[リソーストークン](#resource-tokens)）、認可トークン（[認可トークン](#auth-tokens)）はすべて JWT であり（[@!RFC7519]）、次の共通ヘッダーとクレームを持つ。各トークンの節では、それぞれに設定する値と固有のクレームを定める。
 
 ### 共通 JWT クレーム {#common-claims}
+
+ヘッダー:
+
+- `alg`：署名アルゴリズム（[署名アルゴリズム](#signature-algorithms)）。完全指定の識別子が必須であり、`Ed25519` が推奨される。実装は `none`、多相的な `EdDSA` 識別子、または対称鍵アルゴリズムを受け入れてはならない（MUST NOT）。
+- `typ`：トークン種別を示す `aa-<type>+jwt`。受信者は AAuth JWT に基づいて処理する前に `typ` を確認しなければならない（MUST、[本人トークンは認可を与えない](#person-token-not-authorization)）。
+- `kid`：発行者の JWKS にある署名鍵の識別子。
+
+ペイロード:
+
+- `iss`：発行者のサーバー識別子（[サーバー識別子](#server-identifiers)）。
+- `dwk`：鍵の発見に使う、発行者の well-known メタデータ文書名（[@!OpenID.SignatureKeys]）。
+- `jti`：リプレイ検出、監査、失効に使う一意なトークン識別子（[トークンの失効](#token-revocation)）。
+- `iat`：発行時刻。必須である。トークンの有効性を判定する検査には使わない（[共通の検証](#common-verification)）。
+- `exp`：有効期限。トークンの有効期間の上限は種類ごとに定める。
+- `cnf`：確認クレーム（[@!RFC7800]）。`jwk` にトークンが結び付く公開鍵を含める。JWK は完全指定の `alg` メンバーを持たなければならない（MUST、[署名アルゴリズム](#signature-algorithms)）。リソーストークンでは `cnf` の代わりに `agent_jkt` を含める（[リソーストークンの構造](#resource-token-structure)）。
+
+### 共通 JWT 検証 {#common-verification}
+
+[@!RFC7515] と [@!RFC7519] に従って検証する。
+
+1. JWT ヘッダーをデコードし、`typ` が期待するトークン種別であることを検証する。
+2. `dwk` が期待するメタデータ文書名であることを検証する。OpenID Signature Keys 仕様（[@!OpenID.SignatureKeys]）と[JWKS の発見とキャッシュ](#jwks-discovery)に従い、`{iss}/.well-known/{dwk}` から発行者の JWKS を発見する。JWT ヘッダーの `kid` に一致する鍵を特定し、JWT の署名を検証する。
+3. 検証者自身の時計で `exp` が未来の時刻であることを検証する。この文書では `exp` の時計ずれに対する許容範囲を定めない。
+4. `iss` が有効なサーバー識別子であることを検証する（[サーバー識別子](#server-identifiers)）。
+
+`iat` は有効性の検査には使わない。検証者は独自のポリシーに基づき、`iat` が自身の時計より先のトークンを拒否してもよい（MAY）。許容範囲は署名の有効期間（[検証](#verification)）とすることが望ましく（SHOULD）、既定値は60秒である。拒否する検証者は `clock_skew` を返す。要求パラメーターで渡されたトークンでは応答本文に返し（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）、`Signature-Key` ヘッダーのトークンでは `Signature-Error: error=clock_skew` として返す（[@!OpenID.SignatureKeys]）。検証者は独自のポリシーで `iat` を使ってトークンの経過時間を制限してもよい（MAY）。この文書ではその上限を定めない。`exp` と `iat` の差は、本人トークン（[本人トークンの構造](#person-token-structure)）または認可トークン（[認可トークンの構造](#auth-token-structure)）の有効期間上限である1時間を超えてはならない（MUST）。また、エージェントトークン（[エージェントトークン](#agent-tokens)）またはリソーストークン（[リソーストークンの構造](#resource-token-structure)）に推奨される有効期間を超えないことが望ましい（SHOULD）。
+
+各トークンの節では、その種類に固有の検査を追加する。`Signature-Key` ヘッダーで提示されたトークンがいずれかの手順に失敗した場合は署名失敗として扱い、[検証](#verification)に従って応答する。要求パラメーターとして渡されたトークンが失敗した場合は、そのパラメーター固有のエラーコードを返す（[トークンエンドポイントのエラーコード](#token-endpoint-error-codes)）。
