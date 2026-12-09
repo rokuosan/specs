@@ -59,3 +59,42 @@ AAuth は既存の標準と設計パターンを基盤とする。
 | OpenID Federation Well-Known Binding [[OpenID.Federation.WellKnownBinding]] | 任意。メタデータと JWKS を OpenID Federation Trust Chain に結び付ける（OpenID ドラフト） |
 | AAuth Supervision [[AAuth.Supervision]] | Person Server と Supervision Server の間の連携（エディターズドラフト。IETF には未提出） |
 | Mission control | 予定。`mission_control_endpoint` の操作と管理主体 |
+
+## 2. 規約と定義 {#conventions-and-definitions}
+
+本文書における「MUST」「MUST NOT」「REQUIRED」「SHALL」「SHALL NOT」「SHOULD」「SHOULD NOT」「RECOMMENDED」「NOT RECOMMENDED」「MAY」「OPTIONAL」は、すべて大文字で記載されている場合に限り、BCP 14 [[RFC2119]] [[RFC8174]] に記載された意味で解釈する。
+
+本文書の HTTP 例では、読みやすさのために改行とインデントを加えている。実際の HTTP メッセージにはこれらの改行は含まれない。署名付きリクエストの例では `Signature-Key` ヘッダーを示し、すべての署名付きリクエストに含まれる `Signature-Input`、`Signature`、`Content-Digest` ヘッダーは省略する。完全に結び付けられた形式は [AAuth-Access](#aauth-access)、[認可エンドポイント](#authorization-endpoint-request)、[署名対象コンポーネント](#covered-components)で示す。
+
+## 3. 用語 {#terminology}
+
+### 当事者
+
+- **Person（本人）**: エージェントがその人に代わって動作し、エージェントの行為に責任を負うユーザーまたは組織、すなわち法的主体。
+- **Agent（エージェント）**: 本人に代わって動作する HTTP クライアント（[[RFC9110]] 第3.5節）。[エージェント識別子](#agent-identifiers)によって識別され、その識別子に結び付けられたエージェントトークンの鍵で署名する。エージェントトークンだけを見たリソースが分かるのは、呼び出し元のエージェントであり、誰に代わって動作しているかではない。エージェントは `ps` クレームで Person Server を宣言してもよく、これによりエージェントと本人が結び付く（[エージェントと本人の結び付け](#agent-person-binding)）。
+- **Agent Provider（AP、エージェントプロバイダー）**: エージェントのアイデンティティを管理し、エージェントトークンを発行するサーバー。認可されたエージェントに限ってトークンを発行するものとして本人から信頼される。
+- **Resource（リソース）**: API とデータへのアクセスを保護するために認証または認可を要求するサーバー。リソースは自らアクセス方針を適用してもよく、方針評価を Access Server に委任してもよい。
+- **Person Server（PS、本人サーバー）**: プロトコルの他の当事者に対して本人を表すサーバー。本人が自分の PS を選び、他の当事者が指定するものではない。PS はミッションを管理し、同意を扱い、ユーザーのアイデンティティを表明し、エージェントに代わって認可を仲介する。
+- **Access Server（AS、アクセスサーバー）**: トークン要求を評価し、リソースの方針を適用し、リソースに代わって認可トークンを発行するポリシーエンジン。
+- **Supervisor（監督者）**: 監督を行う当事者。既定では本人であり、PS が委任する Supervision Server（SS）の場合もある（[役割](#roles)）。
+
+各サーバーの役割は HTTPS URL で識別され（[サーバー識別子](#server-identifiers)）、その well-known URL でメタデータを公開する（[メタデータ文書](#metadata-documents)）。
+
+### トークン
+
+- **Agent Token（エージェントトークン）**: エージェントのアイデンティティを確立するために Agent Provider が発行する。エージェントの Person Server を宣言してもよい（[エージェントトークン](#agent-tokens)）。
+- **Person Token（本人トークン）**: 認可がまだ存在しない段階で、エージェントが誰に代わって動作するかを特定の1つのリソースに示すため、PS が発行する。アイデンティティを含み、認可は含まない（[本人トークン](#person-tokens)）。
+- **Resource Token（リソーストークン）**: エージェントが必要とするアクセスを記述するためにリソースが発行する（[リソーストークン](#resource-tokens)）。
+- **Auth Token（認可トークン）**: エージェントにリソースへのアクセスを許可するため、PS または AS が発行する。アイデンティティクレームや認可済み scope を含む（[認可トークン](#auth-tokens)）。
+- **Session Token（セッショントークン）**: リソースが認可を自ら管理するときに、リソースがエージェントへ発行する。エージェントからは内容が分からず、`AAuth-Access` ヘッダーで渡され、`Authorization: AAuth` を使って再提示される（[AAuth-Access](#aauth-access)）。
+
+### プロトコルの概念
+
+- **Mission（ミッション）**: エージェントのガバナンスに用いる、範囲を限定した認可コンテキスト（[ミッション](#missions)）。本人の PS がエージェントの行為に対するガバナンスを要求する場合に必要となる。ミッションは、構造化フィールド（エージェント、承認日時、承認済みツール）と Markdown の説明を含む JSON オブジェクトである。承認した PS とミッション JSON の SHA-256 ハッシュ（`s256`）によって識別する。エージェントが提案し、PS と本人が承認する。
+- **Mission Log（ミッションログ）**: ミッション内でのエージェントと PS のやり取りを順序付けて記録したもの。トークン要求、権限要求、監査記録、インタラクション要求、確認のための対話を含む。PS がログを管理し、新たな要求がミッションの意図に沿うかを評価するために使用する（[ミッションログ](#mission-log)）。
+- **Supervision（監督）**: トークン要求、権限要求、ミッション更新などの個々の行為を、ミッションの意図、過去のログエントリー、本人の方針に照らして評価すること（[ポリシー評価点](#policy-evaluation-points)）。ガバナンスはミッションに加え、権限、監査、インタラクションの中継を含む層を指す。監督はその層で行う判断を指し、Supervisor が判断を行う。
+- **HTTP Sig（HTTP 署名）**: 本仕様で定義する AAuth の HTTP Message Signatures プロファイル（[HTTP Message Signatures プロファイル](#http-message-signatures-profile)）に従って作成する HTTP Message Signature [[RFC9421]]。`Signature-Key` ヘッダー [[OpenID.SignatureKeys]] を介して伝達される鍵を使用する。
+- **Markdown**: AAuth は、ミッションの説明、正当化の説明、確認、scope の説明、エラーレスポンスの `detail` メンバーに、人が読める形式として Markdown [[CommonMark]] を使用する。実装は Markdown をユーザーに表示する前にサニタイズしなければならない。**エディター注**: ミッションの説明、更新、完了要約、正当化の説明、確認とその応答、権限・監査・インタラクションの説明といった Markdown 値パラメーターの推奨セクション構成は、各パラメーター間で一貫させるため、後の改訂でまとめて定義する予定である。
+- **Interaction（インタラクション）**: インタラクションエンドポイントで行うユーザー認証、同意、その他の操作（[ユーザーインタラクション](#user-interaction)）。サーバーが `requirement=interaction` とともに `202 Accepted` を返したときに開始する。
+- **Justification（正当化の説明）**: アクセスが必要な理由をエージェントが示す Markdown 文字列。PS が同意取得時にユーザーへ提示する（[PS トークンエンドポイント](#ps-token-endpoint)）。
+- **Clarification（確認）**: PS を介した同意取得時に、ユーザーがエージェントへ尋ねる質問を含む Markdown 文字列（[確認の対話](#clarification-chat)）。エージェントは説明または更新した要求で応答してもよい。
