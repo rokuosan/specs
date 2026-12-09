@@ -2851,3 +2851,155 @@ PS はリソースごとにペアワイズ仮名のユーザー識別子（`sub`
 ## ミッション内容の露出
 
 ミッション JSON は PS から見える。リソーストークンと認可トークンに `s256` ハッシュとして含める場合、ミッション JSON を保持する当事者はその完全性を検証できる。承認済みのミッション JSON はエージェントと PS が共有する。リソースと AS が見るのは `s256` ハッシュと承認した PS だけであり、ミッション全体の内容ではない。
+
+# IANA に関する考慮事項
+
+## HTTP ヘッダーフィールドの登録
+
+この仕様は [@!RFC9110] が定める「Hypertext Transfer Protocol (HTTP) Field Name Registry」に次の HTTP ヘッダーフィールドを登録する。
+
+- ヘッダーフィールド名：`AAuth-Requirement`
+- 状態：恒久
+- 構造化型：Dictionary
+- 参照：この文書の[要件応答](#requirement-responses)
+
+- ヘッダーフィールド名：`AAuth-Access`
+- 状態：恒久
+- 参照：この文書の[AAuth-Access](#aauth-access)
+
+- ヘッダーフィールド名：`AAuth-Capabilities`
+- 状態：恒久
+- 構造化型：List
+- 参照：この文書の[AAuth-Capabilities](#aauth-capabilities)
+
+## HTTP 認証スキームの登録
+
+この仕様は [@!RFC9110] が定める「Hypertext Transfer Protocol (HTTP) Authentication Scheme Registry」に次の HTTP 認証スキームを登録する。
+
+- 認証スキーム名：`AAuth`
+- 参照：この文書の[AAuth-Access](#aauth-access)
+- 備考：`AAuth-Access` ヘッダーで返すセッショントークンとともに使う。トークンは HTTP Message Signature に結び付けなければならない。署名対象コンポーネントに `authorization` フィールドを含める。
+
+## Well-Known URI の登録
+
+この仕様は [@!RFC8615] に従って次の well-known URI を登録する。
+
+| URI 接尾辞 | 変更管理者 | 参照 |
+|---|---|---|
+| `aauth-agent.json` | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書の[エージェントプロバイダーのメタデータ](#agent-provider-metadata) |
+| `aauth-person.json` | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書の[Person Server のメタデータ](#ps-metadata) |
+| `aauth-access.json` | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書の[Access Server のメタデータ](#access-server-metadata) |
+| `aauth-resource.json` | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書の[リソースメタデータ](#resource-metadata) |
+
+## リンク関係型の登録
+
+この仕様は [@!RFC8288] 第4.2節に従い、IANA Link Relation Types レジストリに次のリンク関係型を登録する。
+
+- 関係名：`aauth-resource`
+- 説明：リンクのコンテキストが属する、または説明するリソースの AAuth リソースメタデータ文書を指す。
+- 参照：この文書の[リソースメタデータのリンク関係](#resource-metadata-link)
+- 備考：リンク先はサーバー識別子に `/.well-known/aauth-resource.json` を続けた URL でなければならない（MUST）。受信者は取得元 URL に照らして文書を検証し、鍵の発見にはこのリンク関係を使わない。
+
+## メディアタイプの登録
+
+この仕様は次のメディアタイプを登録する。AAuth Events（[@?AAuth.Events]）は `application/aa-subscribe+jwt` と `application/aa-event+jwt` を登録する。
+
+### application/aa-agent+jwt
+
+- 型名：application
+- サブタイプ名：aa-agent+jwt
+- 必須パラメーター：なし
+- 任意パラメーター：なし
+- エンコーディング上の考慮事項：バイナリー。JWT は Base64url でエンコードした部分をピリオドで区切った列である。
+- セキュリティ上の考慮事項：[セキュリティ上の考慮事項](#security-considerations)を参照。
+- 相互運用性上の考慮事項：なし
+- 公開仕様：[エージェントトークン](#agent-tokens)
+- このメディアタイプを使うアプリケーション：AAuth エージェント、PS、AS
+- フラグメント識別子に関する考慮事項：なし
+- 詳細の問い合わせ先：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+- 想定用途：COMMON
+- 使用制限：なし
+- 著者：Dick Hardt
+- 変更管理者：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+
+### application/aa-auth+jwt
+
+- 型名：application
+- サブタイプ名：aa-auth+jwt
+- 必須パラメーター：なし
+- 任意パラメーター：なし
+- エンコーディング上の考慮事項：バイナリー。JWT は Base64url でエンコードした部分をピリオドで区切った列である。
+- セキュリティ上の考慮事項：[セキュリティ上の考慮事項](#security-considerations)を参照。
+- 相互運用性上の考慮事項：なし
+- 公開仕様：[認可トークン](#auth-tokens)
+- このメディアタイプを使うアプリケーション：AAuth AS、エージェント、リソース
+- フラグメント識別子に関する考慮事項：なし
+- 詳細の問い合わせ先：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+- 想定用途：COMMON
+- 使用制限：なし
+- 著者：Dick Hardt
+- 変更管理者：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+
+### application/aa-person+jwt
+
+- 型名：application
+- サブタイプ名：aa-person+jwt
+- 必須パラメーター：なし
+- 任意パラメーター：なし
+- エンコーディング上の考慮事項：バイナリー。JWT は Base64url でエンコードした部分をピリオドで区切った列である。
+- セキュリティ上の考慮事項：[セキュリティ上の考慮事項](#security-considerations)を参照。
+- 相互運用性上の考慮事項：なし
+- 公開仕様：[本人トークン](#person-tokens)
+- このメディアタイプを使うアプリケーション：AAuth PS、エージェント、リソース
+- フラグメント識別子に関する考慮事項：なし
+- 詳細の問い合わせ先：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+- 想定用途：COMMON
+- 使用制限：なし
+- 著者：Dick Hardt
+- 変更管理者：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+
+### application/aa-resource+jwt
+
+- 型名：application
+- サブタイプ名：aa-resource+jwt
+- 必須パラメーター：なし
+- 任意パラメーター：なし
+- エンコーディング上の考慮事項：バイナリー。JWT は Base64url でエンコードした部分をピリオドで区切った列である。
+- セキュリティ上の考慮事項：[セキュリティ上の考慮事項](#security-considerations)を参照。
+- 相互運用性上の考慮事項：なし
+- 公開仕様：[リソーストークン](#resource-tokens)
+- このメディアタイプを使うアプリケーション：AAuth リソースと AS
+- フラグメント識別子に関する考慮事項：なし
+- 詳細の問い合わせ先：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+- 想定用途：COMMON
+- 使用制限：なし
+- 著者：Dick Hardt
+- 変更管理者：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+
+## JWT クレームの登録
+
+この仕様は [@!RFC7519] が定める IANA「JSON Web Token Claims」レジストリに次のクレームを登録する。
+
+| クレーム名 | 説明 | 変更管理者 | 参照 |
+|---|---|---|---|
+| `dwk` | 発見に使う Well-Known 文書名 | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+| `ps` | Person Server の URL。エージェントトークンではエージェントの PS、リソーストークンまたは認可トークンでは `sub` が属する名前空間の PS | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+| `agent_jkt` | リソーストークン内のエージェント署名鍵の JWK Thumbprint | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+| `parent_agent` | サブエージェントのエージェントトークン内にある親エージェント識別子 | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+| `presented_jti` | リソーストークンが結び付く本人トークンまたは認可トークンの `jti` | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+| `mission_s256` | 本人トークン、リソーストークン、認可トークンに含まれる、承認済みミッション JSON の SHA-256 ハッシュ | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+| `account` | リソーストークンと認可トークンに含まれる、認可対象のアカウント | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+| `interaction` | 認可前に必要なリソースインタラクション手順。リソーストークンでは `url` と `code` を含むオブジェクト | OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net | この文書 |
+
+## URI スキームの登録
+
+この仕様は [@!RFC7595] に従い「Uniform Resource Identifier (URI) Schemes」レジストリに `aauth` URI スキームを登録する。
+
+- スキーム名：`aauth`
+- 状態：恒久
+- 使用するアプリケーションまたはプロトコル：AAuth Protocol
+- 問い合わせ先：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+- 変更管理者：OpenID Foundation AAuth Working Group - openid-specs-aauth@lists.openid.net
+- 参照：この文書の[エージェント識別子](#agent-identifiers)
+
+`aauth` URI スキームは `acct` スキーム（[@RFC7565]）の形式を踏襲する。`aauth` URI はエージェントインスタンスを識別し、`aauth:local@domain` の構文を持つ。`local` はエージェント固有の部分、`domain` はエージェントプロバイダーのドメイン名である。`aauth` URI は、エージェントトークンの `sub` と `parent_agent` クレーム、およびミッション blob の `agent` フィールドで使う。
