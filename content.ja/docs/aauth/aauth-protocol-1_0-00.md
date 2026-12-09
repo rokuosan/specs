@@ -2434,3 +2434,49 @@ Content-Type: application/json
                +-- 502 --> as_unreachable。新しいリソーストークンを取得し、待機後に再試行する
                +-- 503 --> 一時的な利用不可。Retry-After に従って待つ
 ```
+
+## エラー応答 {#error-responses}
+
+### 認証エラー
+
+AAuth エンドポイントの `401` 応答では、[@!OpenID.SignatureKeys] が定める `Signature-Error` ヘッダーを使う。このヘッダーが機械可読な情報の伝達手段であり、応答本文ではない。エージェントは署名エラーの処理で応答本文に依存してはならない（MUST NOT）。`unsupported_scheme` を返すサーバーは `Accept-Signature-Scheme` を含めることが望ましく、`unsupported_algorithm` を返すサーバーは `Accept-Signature-Alg` を含めることが望ましい（[検証](#verification)）。
+
+### エラー応答の形式 {#error-response-format}
+
+エラー応答の本文は HTTP Problem Details 形式（[@!RFC9457]）とし、`Content-Type: application/problem+json` を指定する。本文は次のメンバーを持つ JSON オブジェクトである。
+
+- `error`（必須）：エラーを返したエンドポイントが定める単一のエラーコードを表す文字列。これは RFC 9457 の拡張メンバーである。受信者は、この値に基づいて処理を決めなければならない（MUST）。
+- `detail`（任意）：Markdown 文字列（[@CommonMark]）。このエラーが発生した状況を人が読める形で説明する。受信者は表示前に無害化しなければならない（MUST）。
+
+その他の RFC 9457 メンバー（`type`、`title`、`status`、`instance`）を含めてもよい（MAY）。AAuth は problem type URI を定義しないため、受信者は `type` から AAuth エラーを識別してはならない（MUST NOT）。
+
+### トークンエンドポイントのエラーコード {#token-endpoint-error-codes}
+
+| エラー | ステータス | 意味 |
+|---|---:|---|
+| `invalid_request` | 400 | JSON の形式が不正、または必須フィールドがない。 |
+| `invalid_resource_token` | 400 | リソーストークンの形式が不正、または署名検証に失敗した。 |
+| `expired_resource_token` | 400 | リソーストークンの期限が切れている。 |
+| `revoked_resource_token` | 400 | リソーストークンを発行したリソースが失効させた（[トークンの失効](#token-revocation)）。このトークンは終端状態である。エージェントは再送してはならず、リソースに再度要求してもよい（MAY）。 |
+| `invalid_presented_token` | 400 | 提示トークンの形式が不正、署名検証に失敗、または `typ` が本人トークンでも認可トークンでもない（[リソーストークンの検証](#resource-token-verification)）。 |
+| `expired_presented_token` | 400 | 提示トークンの期限が切れている。エージェントは新しい本人トークンを取得し、その後、新しいリソーストークンを取得する。 |
+| `revoked_presented_token` | 400 | 提示トークンを発行したサーバーが失効させた（[トークンの失効](#token-revocation)）。エージェントは新しい本人トークンを取得し、その後、新しいリソーストークンを取得する。 |
+| `invalid_upstream_token` | 400 | 上流トークンの形式が不正、署名検証に失敗、または `aud` が要求元の中継者と一致しない（[上流トークンの検証](#upstream-token-verification)）。 |
+| `expired_upstream_token` | 400 | 上流トークンの期限が切れている。呼び出し元エージェントは中継者に再認可を要求する。 |
+| `revoked_upstream_token` | 400 | 上流トークンが失効した、または PS が呼び出し元のエージェントトークンか本人との結び付きを失効させた（[上流トークンの検証](#upstream-token-verification)）。このトークンは終端状態である。 |
+| `invalid_agent_token` | 400 | AS トークンエンドポイントのみ。`agent_token` パラメーターの形式が不正、署名検証に失敗、または AS が適用するエージェントトークン検証に失敗した（[PS から AS へのトークン要求](#ps-to-as-token-request)）。 |
+| `expired_agent_token` | 400 | AS トークンエンドポイントのみ。`agent_token` パラメーターの期限が切れている。エージェントは新しいエージェントトークンを取得する。 |
+| `invalid_subagent_token` | 400 | サブエージェントトークンの形式が不正、署名検証に失敗、`parent_agent` が親を示さない、または `iss` が親と一致しない。PS では署名エージェント、AS では `agent_token` が親に当たる（[サブエージェント](#sub-agents)）。PS では `cnf.jwk` が要求に署名した鍵と同じ場合も該当する（[サブエージェントのアイデンティティ](#sub-agent-identity)）。 |
+| `expired_subagent_token` | 400 | サブエージェントトークンの期限が切れている。親は新しいトークンを取得する。 |
+| `revoked_subagent_token` | 400 | エージェントプロバイダーがサブエージェントトークンを失効させた（[トークンの失効](#token-revocation)）。このトークンは終端状態である。 |
+| `clock_skew` | 400 | 要求パラメーターのトークンの `iat` が、検証者の時計より署名有効期間を超えて先である（[共通の検証](#common-verification)）。同じ発行者から新しいトークンを取得しても同じ時刻ずれを含むため、エージェントは更新しない。応答の `Date` ヘッダーを使って `iat` が許容範囲に入ったと判断した後、同じトークンを再提示してもよい（MAY）。または、このエラーを呼び出し元に通知する。 |
+| `denied` | 403 | 終端状態。PS または AS がポリシー上の理由で要求を拒否した、または PS がサブエージェント署名のトークン要求を拒否した（[委任の深さ](#single-level-depth)）。PS は AS の `denied` を中継する（[認可トークンの受け渡し](#auth-token-delivery)）。 |
+| `user_unreachable` | 403 | 終端状態。PS にユーザーへ連絡する手段がなく、エージェントも `interaction` 機能を宣言していない。 |
+| `mission_not_found` | 404 | PS トークンエンドポイントのみ。`mission_s256` またはリソーストークンの `mission_s256` が示すミッションが存在しない、あるいは要求エージェントが所有していない（[ミッション状態エラー](#mission-status-errors)）。 |
+| `mission_terminated` | 403 | PS トークンエンドポイントのみ。ミッションが有効状態ではない（[ミッション状態エラー](#mission-status-errors)）。 |
+| `as_unreachable` | 502 | PS トークンエンドポイントのみ。PS がリソーストークンの `aud` が示す Access Server から認可トークンを取得できなかった。接続失敗、タイムアウト、不正な応答、または受け渡し検証に失敗した認可トークンが原因となる（[認可トークンの受け渡し](#auth-token-delivery)）。エージェントはバックオフ後、新しいリソーストークンで再試行してもよい（MAY）。PS が中継する AS の拒否とは異なる。 |
+| `server_error` | 500 | 内部エラー。 |
+
+ポリシー上の拒否には、トークンエンドポイント（この表）、ミッションエンドポイント（[ミッションエンドポイントのエラー](#mission-endpoint-errors)）、遅延応答後のポーリング（[ポーリングのエラーコード](#polling-error-codes)）のいずれでも `denied` を使う。
+
+トークン固有のエラーコードは、要求パラメーターとして渡されたトークンにだけ適用し、`<invalid|expired|revoked>_<parameter>_token` の形式に従う。`Signature-Key` ヘッダーのトークンはこの表の対象外である。検証に失敗した場合は、`401` と `Signature-Error` を返す（[検証](#verification)）。
